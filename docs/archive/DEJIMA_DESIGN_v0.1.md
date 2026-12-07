@@ -1,25 +1,25 @@
 # Bidirectional Integration of Personal Data and Applications
-## 汎用 Relational View / Update Propagation 基盤 — 実装設計書 v0.1
+## A General-Purpose Relational View / Update Propagation Platform - Implementation Design Document v0.1 (archived)
 
-対象: Claude Code。Windows / Python 3.12 を初期実装環境とする。本文は実装指示であり、CLE・KOANの認証後UIの調査結果ではない。
+Audience: Claude Code. Windows / Python 3.12 is the initial implementation environment. This text is implementation instructions, not the results of investigating the post-authentication UIs of CLE and KOAN.
 
-## 1. 目的と非目的
+## 1. Goals and non-goals
 
-既存アプリケーションを置き換えず、ファイルシステム、Web UI、APIを同じ relational view interface で公開する。view定義とread/write mappingから実行可能なadapterを生成し、SQLで定義したアプリ間の対応に従って差分を伝播する。Dejimaの共有ビューと双方向変換の考え方を援用するが、外部アプリのトランザクションを制御できない点を明示する。
+Without replacing existing applications, expose the filesystem, Web UIs and APIs through the same relational view interface. Generate executable adapters from view definitions and read/write mappings, and propagate deltas according to inter-application correspondences defined in SQL. We borrow the ideas of Dejima's shared views and bidirectional transformations, but state explicitly that we cannot control the transactions of external applications.
 
-初期ケースは (A) filesystem → CLE 講義資料、(B) CLE gradebook → KOAN 成績。Aの資料とBの成績は独立したフローであり、資料のアップロードが直接成績更新を引き起こすわけではない。単方向を先に実装し、双方向は同じIFの将来拡張とする。CRDT、常時同期、任意Webページの完全自動理解、既存資料の自動削除、成績の自動確定は初期範囲外。
+The initial cases are (A) filesystem -> CLE lecture materials and (B) CLE gradebook -> KOAN grades. The materials of A and the grades of B are independent flows; uploading materials does not directly cause grade updates. Unidirectional propagation is implemented first; bidirectional propagation is a future extension of the same interface. CRDTs, continuous sync, fully automatic understanding of arbitrary Web pages, automatic deletion of existing materials, and automatic finalization of grades are out of the initial scope.
 
-### 作業場所
+### Work locations
 
 - Repository: `<repository>`
-- 資料source: `<MATERIALS_ROOT>`
+- Materials source: `<MATERIALS_ROOT>`
 - CLE outline: `https://www.cle.osaka-u.ac.jp/ultra/courses/_238207_1/outline`
 - CLE grades: `https://www.cle.osaka-u.ac.jp/ultra/courses/_238207_1/grades?gradebookView=list`
 - KOAN: `https://koan.osaka-u.ac.jp/campusweb/campusportal.do?page=main&tabId=si`
 
-共有フォルダにはソース、定義、匿名化fixture、設計・進捗のみを置く。実データ、成績snapshot、認証状態、ブラウザprofile、実行ログは `%LOCALAPPDATA%\dejima` 配下（アクセス制限）に置く。Dropbox同期フォルダ内にSQLiteの実行DBを作らない。
+Only source code, definitions, anonymized fixtures and design/progress documents go in the shared folder. Real data, grade snapshots, authentication state, the browser profile and run logs go under `%LOCALAPPDATA%\dejima` (access-restricted). Do not create the SQLite runtime DB inside the Dropbox-synced folder.
 
-## 2. アーキテクチャ
+## 2. Architecture
 
 ```text
  App A / Filesystem       App B / Web UI           App C / API
@@ -36,14 +36,14 @@
                 local SQLite state / operation journal
 ```
 
-CoreはCLE、KOAN、course ID、成績計算式、UI selectorを一切知らない。アプリ固有情報はYAML、adapter plugin、調査済みselector manifestに閉じ込める。新規source/targetは設定追加だけで対応可能な範囲を広げる。read-only sourceも許容する。SQLの結果をtargetのviewに合わせて変換し、targetとの差分を生成する。各adapterのread/write定義は独立であり、readの逆関数が常に存在するとは仮定しない。
+The core knows nothing about CLE, KOAN, course IDs, grading formulas or UI selectors. Application-specific information is confined to YAML, adapter plugins and investigated selector manifests. Widen the range of new sources/targets that can be supported just by adding configuration. Read-only sources are also allowed. The SQL result is transformed to fit the target's view, and the delta against the target is generated. Each adapter's read/write definitions are independent; do not assume that an inverse of read always exists.
 
-## 3. 技術構成（初期選択）
+## 3. Technology stack (initial choices)
 
-- Python 3.12、Pydantic v2 (DSL IR validation)、PyYAML safe_load、SQLite (snapshot/journal/SQL)、Playwright Python (headed Chromium, browser automation)、Jinja2 (code generation)、pytest。
-- CLIはargparseまたはTyper。依存versionはlockfileで固定。実行時にLLMを必須としない。Claude Codeは定義作成、selector調査、adapter拡張、テスト生成に使用する。
-- SQLは単一のSELECT / WITH SELECTだけを許容し、読み取り専用の一時DBとauthorizer等で副作用を禁止する。外部ファイル読み込み、任意Python式、shell実行をDSLから許さない。
-- UIに公式API/CSV export/importがあるなら調査し、許可された操作の範囲で優先可能。Browser automationは通常ユーザの正規操作を再現する。MFA/CAPTCHA/アクセス制限の回避は禁止。
+- Python 3.12, Pydantic v2 (DSL IR validation), PyYAML safe_load, SQLite (snapshot/journal/SQL), Playwright Python (headed Chromium, browser automation), Jinja2 (code generation), pytest.
+- CLI with argparse or Typer. Pin dependency versions with a lockfile. Do not require an LLM at run time. Claude Code is used for writing definitions, investigating selectors, extending adapters and generating tests.
+- Allow only a single SELECT / WITH SELECT in SQL, and forbid side effects with a read-only temporary DB, an authorizer, etc. Do not allow external file reads, arbitrary Python expressions or shell execution from the DSL.
+- If the UI has an official API/CSV export/import, investigate it; it may be preferred within the range of permitted operations. Browser automation reproduces the legitimate operations of a normal user. Circumventing MFA/CAPTCHA/access restrictions is prohibited.
 
 ## 4. Directory layout
 
@@ -76,9 +76,9 @@ dejima/
 
 ## 5. Relational View Definition Language (RVDL v0.1)
 
-YAMLをDSLの表記とする。viewは論理schema、主キー、read plan、write plan、対象範囲、snapshot完全性条件を定義する。列型は string, integer, decimal, boolean, datetime, path, sha256。nullableは明示する。キーにnullは禁止。decimalは浮動小数点に暗黙変換しない。unknownとNULLと0を区別する。
+YAML is the notation of the DSL. A view defines a logical schema, primary key, read plan, write plan, target scope and snapshot completeness conditions. Column types are string, integer, decimal, boolean, datetime, path, sha256. Nullability is explicit. Null is forbidden in keys. Decimals are not implicitly converted to floating point. Unknown, NULL and 0 are distinguished.
 
-### 5.1 文法と意味
+### 5.1 Syntax and semantics
 
 ```yaml
 version: 1
@@ -101,9 +101,9 @@ write:
   update: {steps: [], verify: readback}
 ```
 
-`steps`は型付き命令列。v0.1の許可命令: navigate, assert_visible, click, fill, select, upload, wait_visible, wait_hidden, extract_rows, paginate, assert_scope, assert_unique, scan_files, stat, hash_file。browser locatorはrole+accessible name、testid、labelを優先し、CSSは限定使用。`locator_ref` は別manifestの記号を参照。未解決locator、曖昧な一致、未定義列、型不一致はcompile時または実行前にエラーとする。`bind`はold/new/key/context/rowからの型付き参照のみ。`upload`は許可されたroot内の実ファイルのみ。`extract_rows`は全列の抽出規則、paginationの終端判定、行数検証を持つ。任意コードの埋め込みは禁止し、必要なら明示登録したdriver pluginで拡張。
+`steps` is a typed instruction sequence. Instructions allowed in v0.1: navigate, assert_visible, click, fill, select, upload, wait_visible, wait_hidden, extract_rows, paginate, assert_scope, assert_unique, scan_files, stat, hash_file. Browser locators prefer role + accessible name, testid and label; CSS is used sparingly. `locator_ref` refers to a symbol in a separate manifest. Unresolved locators, ambiguous matches, undefined columns and type mismatches are errors at compile time or before execution. `bind` is only a typed reference from old/new/key/context/row. `upload` accepts only real files inside a permitted root. `extract_rows` has extraction rules for all columns, a termination condition for pagination, and row-count verification. Embedding arbitrary code is prohibited; if needed, extend with an explicitly registered driver plugin.
 
-以下の事例YAMLは上記IRの具体化であり、記号locatorを調査後に埋める。driver固有のscan/extract/mutation planのshort formは正規化してstepsに変換する。未知フィールドは拒否する。
+The example YAML below are concrete instances of the IR above; the symbolic locators are filled in after investigation. Driver-specific short forms of scan/extract/mutation plans are normalized and converted into steps. Unknown fields are rejected.
 
 ### 5.2 Adapter protocol
 
@@ -133,11 +133,11 @@ class Adapter(Protocol):
     def apply(self, mutation: Mutation, ctx: Context) -> ApplyResult: ...
 ```
 
-`read_key`で不在と読取失敗を区別する。`apply`はAPPLIED / ALREADY_APPLIED / CONFLICT / FAILED / UNKNOWNを返す。read-only adapterのapplyはUnsupportedOperation。実行前の旧値検査、書込み後readbackは共通executorの責務、UI固有の操作はadapterの責務。viewのscopeが違う場合は比較・更新禁止。
+`read_key` distinguishes absence from read failure. `apply` returns APPLIED / ALREADY_APPLIED / CONFLICT / FAILED / UNKNOWN. apply on a read-only adapter raises UnsupportedOperation. Checking the old value before execution and readback after writing are the responsibility of the common executor; UI-specific operations are the responsibility of the adapter. Comparison and update are prohibited when the views' scopes differ.
 
-## 6. Example A: Filesystem → CLE 講義資料
+## 6. Example A: Filesystem -> CLE lecture materials
 
-### 6.1 Filesystem view（実装可能な定義）
+### 6.1 Filesystem view (implementable definition)
 
 ```yaml
 version: 1
@@ -167,9 +167,9 @@ read:
   completeness: {required: true}
 ```
 
-一ファイルにつき一資料アイテム。拡張子リストと非再帰は初期仮定であり設定変更可能にする。日本語Unicode/Windows pathを扱い、同一キー正規化衝突は停止する。symlink/reparse pointによるroot外アクセス禁止。Dropbox online-onlyファイルが未取得の場合は明示的に失敗させる。scan前後のstat/hashで読取中の変更を検出する。全件scanが完了しない場合はsyncしない。
+One material item per file. The extension list and non-recursion are initial assumptions and must be configurable. Handle Japanese Unicode/Windows paths, and stop on normalization collisions to the same key. Access outside the root via symlinks/reparse points is prohibited. If a Dropbox online-only file has not been fetched, fail explicitly. Detect changes during reading with stat/hash before and after the scan. Do not sync if the full scan does not complete.
 
-### 6.2 CLE materials view（認証後の調査必須）
+### 6.2 CLE materials view (post-authentication investigation required)
 
 ```yaml
 version: 1
@@ -208,11 +208,11 @@ write:
     verify: readback
 ```
 
-この手順は概念例。実際のUltraの作成メニュー・添付・編集UIに合わせて調査後に置き換える。資料の公開設定は初期は非公開/下書きが可能ならそれを優先し、公開は別の承認操作。既存資料をタイトルだけで自動対応付けしない。
+These steps are a conceptual example. Replace them after investigation to match Ultra's actual create menu, attachment and editing UI. For the visibility of materials, initially prefer hidden/draft if possible; publishing is a separate approval operation. Do not automatically match existing materials by title alone.
 
-`source_key` は外部キー（relative_path）であり、CLEのnative IDではない。target read adapterはremote IDとローカルbinding tableのjoinを行い、管理対象viewを構成する。未管理アイテムは別のraw viewに保持し、手動登録・同名衝突の検出に利用。初回作成時はreadbackで一意に確認できたremote IDをbindingへ記録する。失敗や応答喪失時は自動再作成せず、候補を確認。CLEからsha256を直接取得できない場合は、許可されたダウンロードで検証するか、確認済みupload時のhashをjournalに記録し、観測値と推定値を区別する。外部変更を検証できない場合は自動置換を禁止する。
+`source_key` is an external key (relative_path), not a CLE native ID. The target read adapter joins the remote ID with a local binding table to construct the managed view. Unmanaged items are kept in a separate raw view and used to detect manual registrations and same-name collisions. On first creation, record in the binding the remote ID that readback could confirm uniquely. On failure or lost response, do not re-create automatically; check the candidates. If sha256 cannot be obtained directly from CLE, either verify with a permitted download or record the hash at the time of a confirmed upload in the journal, distinguishing observed values from inferred values. If external changes cannot be verified, automatic replacement is prohibited.
 
-ファイル名変更は新規＋旧資料の未対応として扱い、初期は削除せず人間に提示。バイト内容が変わったときのみ置換候補を生成する。既存の資料更新機能が確認できない場合はupdate capabilityを無効化し、手動対処へ。
+A file rename is treated as a new item plus an unmatched old material; initially, nothing is deleted and it is presented to a human. A replacement candidate is generated only when the byte content changes. If an existing update function for materials cannot be confirmed, disable the update capability and fall back to manual handling.
 
 ### 6.3 Flow definition
 
@@ -236,9 +236,9 @@ policy:
   conflict: stop
 ```
 
-remote_idはtarget管理列、file_pathは書込payloadであってtargetとの比較対象ではない。管理対象から消えた行は報告するだけ。
+remote_id is a target-managed column; file_path is a write payload, not something compared with the target. Rows that disappear from the managed set are only reported.
 
-## 7. Example B: CLE → KOAN 成績
+## 7. Example B: CLE -> KOAN grades
 
 ### 7.1 CLE gradebook read view
 
@@ -262,7 +262,7 @@ read:
   completeness: {required: true}
 ```
 
-実画面のgradebookがwide形式ならassessment列をunpivotしてlong形式へ。gradebookの一覧に成績値が出ない場合は許可されたCSV exportまたは個別grade UIを調査する。全学生・対象演習・全ページの取得を検証する。未提出、未採点、免除、採点済み、確定済みの区別を確認し、unknownを0にしない。学生IDは文字列で先頭ゼロ保持。表示名でjoinしない。assessmentの安定IDを使う。CLEとKOANのID体系が異なるなら明示的な対応表を用意し、一対一を確認。
+If the real gradebook is in wide format, unpivot the assessment columns into long format. If grade values do not appear in the gradebook list, investigate a permitted CSV export or the individual grade UI. Verify that all students, the target exercises and all pages are retrieved. Confirm the distinction among not submitted, not graded, exempt, graded and finalized; do not turn unknown into 0. Student IDs are strings, preserving leading zeros. Do not join on display names. Use stable assessment IDs. If CLE and KOAN use different ID schemes, prepare an explicit mapping table and confirm it is one-to-one.
 
 ### 7.2 KOAN target view
 
@@ -293,11 +293,11 @@ write:
     verify: readback
 ```
 
-KOAN course scope（年度・学期・科目コード・担当）および実際の成績形式、入力欄、下書き保存可否は未確認。初期はread-onlyとし、正規の編集画面の観察後にupdateを有効化する。下書き機能が存在しない場合、自動で確定ボタンに置き換えない。学生追加や削除、成績確定、確定取消は禁止。画面が一括保存形式の場合は別途batch adapterを実装し、保存前に全画面の差分が承認済みのものだけであることを確認する。無関係な行の値を変えない。
+The KOAN course scope (academic year, term, course code, instructor in charge), the actual grade format, the input fields and whether draft saving is possible are unconfirmed. Initially read-only; enable update after observing the legitimate editing screen. If no draft function exists, do not automatically substitute the finalize button. Adding or removing students, finalizing grades and cancelling finalization are prohibited. If the screen uses a batch-save form, implement a separate batch adapter and, before saving, confirm that the delta of the whole screen consists only of approved changes. Do not change the values of unrelated rows.
 
 ### 7.3 Mapping / grading rules
 
-実際の採点式は未提供なので、勝手に合計点や評語を決定しない。まず対象演習、配点、欠損時の扱い、丸め、合格判定、評語変換、手動調整を明示した設定とfixtureを担当教員が承認する。例: テスト専用にA1/A2の合計を文字列化する。下記SQLは本番で使わない。
+The actual grading formula has not been provided, so do not decide on totals or letter grades arbitrarily. First, the instructor in charge approves a configuration and fixtures that make explicit the target exercises, point allocation, handling of missing values, rounding, pass determination, letter-grade conversion and manual adjustments. Example: for testing only, stringify the sum of A1/A2. The SQL below is not used in production.
 
 ```yaml
 version: 1
@@ -326,37 +326,37 @@ policy:
   production_enabled: false
 ```
 
-上記HAVINGから除外された学生を削除や0点更新しない。保留理由を別reportで提示する。対象学生集合とKOAN登録者集合の差は検証エラーまたは保留。遅延提出で欠損が採点済みになった場合は当該学生のdesired rowのみ変化し、該当学生への更新候補を生成。提出済みでも未採点なら更新しない。
+Students excluded by the HAVING above are not deleted or updated to 0 points. The reasons for holding are presented in a separate report. A difference between the set of target students and the set of students registered in KOAN is a validation error or a hold. When a late submission turns a missing value into a graded one, only that student's desired row changes, and an update candidate is generated for that student. Submitted but not yet graded is not updated.
 
-## 8. 差分更新・整合性
+## 8. Delta update and consistency
 
-各runで source snapshot S、mapping結果 D、target snapshot T、前回正常同期済みbaseline B を取得する。初期は完全snapshotからSQLを再計算して差分だけ外部更新する（外部delta propagation）。これを真のincremental view maintenanceと混同しない。将来は変更行と依存キーから影響集合を求めるIVMを追加する。
+Each run obtains the source snapshot S, the mapping result D, the target snapshot T and the baseline B of the last successful sync. Initially, SQL is recomputed from complete snapshots and only the delta is applied externally (external delta propagation). Do not confuse this with true incremental view maintenance. In the future, add IVM that derives the affected set from changed rows and dependent keys.
 
-| 条件（キー単位） | action |
+| Condition (per key) | action |
 |---|---|
-| D = T | no-op、検証可能ならbaseline確立 |
-| D ≠ T, T = B, D ≠ B | source側変更 → update候補 |
-| D = B, T ≠ B | target側手動変更 → conflict/keep |
-| D ≠ B, T ≠ B, D ≠ T | concurrent conflict → stop |
-| baselineなし・既存値あり・不一致 | initial adoption conflict → 明示承認 |
-| targetなし・desiredあり | insert許可時のみ候補 |
-| desiredなし・targetあり | 初期は削除しない、保留報告 |
+| D = T | no-op; establish baseline if verifiable |
+| D != T, T = B, D != B | source-side change -> update candidate |
+| D = B, T != B | manual change on the target side -> conflict/keep |
+| D != B, T != B, D != T | concurrent conflict -> stop |
+| no baseline, existing value, mismatch | initial adoption conflict -> explicit approval |
+| no target, desired exists | candidate only if insert is permitted |
+| no desired, target exists | not deleted initially; reported as held |
 
-managed_columnsだけを比較する。比較時のnormalization規則（数値、改行、文字列）はview定義で明示。未知値を等値と見なさない。baselineは最後に確認できた同期結果であり、読取失敗時には進めない。source/target snapshotの完全性が不足すればplan生成を止める。キー重複、course mismatch、認証期限切れ、UI構造変更も停止条件。
+Compare only managed_columns. Normalization rules for comparison (numbers, line breaks, strings) are made explicit in the view definition. Unknown values are not considered equal. The baseline is the last confirmed sync result and does not advance on read failure. If the completeness of the source/target snapshots is insufficient, stop plan generation. Duplicate keys, course mismatch, expired authentication and UI structure changes are also stop conditions.
 
 ### 8.1 Operation journal
 
-SQLite: `snapshots(run_id, view_id, scope_id, captured_at, complete, schema_hash)`, `snapshot_rows(snapshot_id, key_json, row_json, row_hash)`, `bindings(view_id, scope_id, source_key, remote_id, verified_at)`, `baselines(flow_id, key_json, row_json, verified_at)`, `runs(run_id, flow_id, config_hash, status)`, `operations(op_id, run_id, key_json, before_json, after_json, status, attempts, error_class)`。
+SQLite: `snapshots(run_id, view_id, scope_id, captured_at, complete, schema_hash)`, `snapshot_rows(snapshot_id, key_json, row_json, row_hash)`, `bindings(view_id, scope_id, source_key, remote_id, verified_at)`, `baselines(flow_id, key_json, row_json, verified_at)`, `runs(run_id, flow_id, config_hash, status)`, `operations(op_id, run_id, key_json, before_json, after_json, status, attempts, error_class)`.
 
-op_idはflow/scope/key/desired hash/baseline revision/run idに基づく安定ID（同一plan再開時に維持）。apply前にjournalへintentをcommit。処理順は precondition read → apply → readback → baseline commit。失敗時は後続操作を止める。タイムアウト後に成功か不明ならUNKNOWNとしてreadbackし、再試行前に確認する。外部UIにatomic compare-and-swapがない場合、preconditionとapply間にraceが残る。強いatomicity/exactly-onceを主張しない。
+op_id is a stable ID based on flow/scope/key/desired hash/baseline revision/run id (preserved when resuming the same plan). Commit the intent to the journal before apply. The processing order is precondition read -> apply -> readback -> baseline commit. On failure, stop subsequent operations. If success is unknown after a timeout, mark it UNKNOWN, do a readback and confirm before retrying. If the external UI has no atomic compare-and-swap, a race remains between precondition and apply. Do not claim strong atomicity/exactly-once.
 
-同一PCでの並行applyはfile lockで禁止。別PCから同時に実行しない運用を初期制約とする。誤更新の自動rollbackは行わず、逆操作可能性と旧値を示した補償planを別途承認する。
+Concurrent apply on the same PC is prohibited with a file lock. Not running simultaneously from different PCs is an initial operational constraint. Erroneous updates are not rolled back automatically; a compensation plan showing reversibility and old values is approved separately.
 
 ## 9. Code generation
 
-`compile` はYAML→Pydantic IR→semantic validation→deterministic Jinja2 Python generation→import/type check→manifest hash生成。各viewに `generated/<view>.py` を出力し、read/write planを型付きdriver命令に変換する。汎用runtimeを再利用し、全ブラウザ処理を毎回生成する必要はない。ただし生成物は単なる空stubでなく、定義された処理を実行するadapter classとする。未解決selectorは明示的にblocked扱い。定義変更時に再生成でき、生成ファイルの手修正は原則禁止。
+`compile` is YAML -> Pydantic IR -> semantic validation -> deterministic Jinja2 Python generation -> import/type check -> manifest hash generation. For each view, output `generated/<view>.py`, converting the read/write plans into typed driver instructions. The generic runtime is reused; it is not necessary to generate all browser processing every time. However, the generated artifact is not a mere empty stub but an adapter class that executes the defined processing. Unresolved selectors are explicitly treated as blocked. It can be regenerated when definitions change; hand-editing generated files is prohibited in principle.
 
-Compiler checks: column/PK/capability整合、mapping outputとtarget型、managed/payload列、scope、locator resolution、write verify、許可domain、path root、production gate、未知フィールド、SQL制約。生成物に定義hashとcompiler versionを含める。再生成時に同じ入力→同じ内容。DSL schemaとサンプルのvalidationテストを作る。
+Compiler checks: column/PK/capability consistency, mapping output vs. target types, managed/payload columns, scope, locator resolution, write verify, permitted domains, path root, production gate, unknown fields, SQL constraints. Include the definition hash and compiler version in the generated artifacts. On regeneration, same input -> same content. Write validation tests for the DSL schema and samples.
 
 ## 10. CLI / operator workflow
 
@@ -375,27 +375,27 @@ python -m dejima verify --run RUN_ID
 python -m dejima plan --flow cle_to_koan
 ```
 
-`discover`はheaded browserで人間がログインし、ユーザが指定画面まで移動。最小限のDOM/アクセシビリティ情報でselectorを調査する。実データを共有フォルダ・LLMへ送信しない。`pull`はreadのみ、`plan`はread/diffのみ、`apply`だけが書込を許す。planは対象scope、操作件数、旧値・新値、conflict、保留、config hash、有効期限を表示し、承認はそのplan hashに紐付ける。変更があれば再plan・再承認。KOANはproduction enableと明示承認の両方が必要。
+In `discover`, a human logs in through a headed browser and the user navigates to the specified screen. Selectors are investigated with minimal DOM/accessibility information. Real data is not sent to the shared folder or to an LLM. `pull` only reads, `plan` only reads/diffs, and only `apply` is allowed to write. A plan displays the target scope, number of operations, old and new values, conflicts, holds, config hash and expiry, and approval is tied to that plan hash. If anything changes, re-plan and re-approve. KOAN requires both production enablement and explicit approval.
 
-## 11. 実装順序と acceptance tests
+## 11. Implementation order and acceptance tests
 
-1. DSL/schema/adapter protocol、mock driver、compilerを実装。未知命令・列・重複キーを拒否。別の架空アプリを追加してcore変更不要であることをテスト。
-2. filesystem driver + SQLite snapshot + SQL mapping + diff + journalを実装。日本語path、同名stem、変更、削除、読取失敗、online-onlyをテスト。
-3. mock CLE/KOANをローカルHTML fixtureで実装し、Playwright adapterを生成。資料一件作成、再実行no-op、内容変更一件update、同名既存conflict、応答喪失で二重作成なし（不明時停止）を確認。
-4. grade fixtureで学生3名以上、複数演習、未採点、遅延提出、ID不一致、手動修正、確定済み、ページ欠落をテスト。遅延採点後は一人分だけ更新候補。実データは使わない。
-5. CLE/KOANの実画面をread-only discovery。selector manifest、ページ遷移、stable ID、一覧完全性、保存単位、許可されたAPI/CSV、権限をdocs/ui-discoveryに記録。個人情報は匿名化。
-6. 教員が選択したCLEテスト用資料1件をplan→承認→実行→確認。公開範囲も確認。KOANは実成績の書込前に採点式・科目対応・下書き可否・大学の運用ルールを確認。実データでの自動確定は行わない。
+1. Implement the DSL/schema/adapter protocol, mock driver and compiler. Reject unknown instructions, columns and duplicate keys. Test that adding another fictitious application requires no core changes.
+2. Implement the filesystem driver + SQLite snapshot + SQL mapping + diff + journal. Test Japanese paths, same-name stems, changes, deletions, read failures and online-only files.
+3. Implement mock CLE/KOAN as local HTML fixtures and generate Playwright adapters. Confirm: creating one material, no-op on re-run, one update on content change, conflict with an existing same-name item, and no double creation on lost response (stop when unknown).
+4. With grade fixtures, test 3 or more students, multiple exercises, not graded, late submission, ID mismatch, manual correction, finalized, and missing pages. After late grading, there is an update candidate for only one student. Real data is not used.
+5. Read-only discovery of the real CLE/KOAN screens. Record in docs/ui-discovery the selector manifest, page transitions, stable IDs, list completeness, save unit, permitted API/CSV and permissions. Personal data is anonymized.
+6. For one CLE test material chosen by the instructor, plan -> approve -> execute -> confirm. Also confirm the visibility scope. For KOAN, before writing real grades, confirm the grading formula, course correspondence, whether drafts are possible and the university's operational rules. No automatic finalization is done with real data.
 
-### 評価指標
+### Evaluation metrics
 
-adapter作成工数、設定行数、生成コード量、core変更数、read精度、更新一致率、誤更新数、差分更新件数、full rewriteとの差、再実行時の書込み数、UI変更に対する停止率、conflict検出、実行時間。DSLによる汎用化の評価には別の架空アプリと、将来のresearchmap/メール等を追加する。実装の研究新規性は別途関連研究調査で検証する。
+Adapter creation effort, number of configuration lines, amount of generated code, number of core changes, read accuracy, update match rate, number of erroneous updates, number of delta updates, difference from full rewrite, number of writes on re-run, stop rate on UI changes, conflict detection, execution time. To evaluate generalization through the DSL, add another fictitious application and, in the future, researchmap/email, etc. The research novelty of the implementation is verified separately through a related-work survey.
 
-## 12. Claude Codeへの指示
+## 12. Instructions to Claude Code
 
-最初にこのファイルを読み、既存repositoryを確認する。設計の中で未確定事項は勝手に埋めず、IMPLEMENTATION_STATUS.mdに決定・仮定・未確認項目を記録する。Phase 1–4をまず実装し、pytestの実行結果と再現コマンドを報告する。Phase 5はユーザが認証したブラウザを用いて正規のread-only操作だけで進める。認証情報を要求・保存・ログ出力しない。実サイトに対する変更はPhase 6の承認手順を守る。設計書とコードで齟齬が出た場合は理由を記録する。
+First read this file and check the existing repository. Do not fill in undecided items in the design on your own; record decisions, assumptions and unconfirmed items in IMPLEMENTATION_STATUS.md. Implement Phases 1-4 first and report the pytest results and the commands to reproduce them. Phase 5 proceeds only with legitimate read-only operations using a browser authenticated by the user. Do not request, store or log credentials. Changes to the real sites follow the approval procedure of Phase 6. If the design document and the code diverge, record the reason.
 
-初期完了条件: 4つのview定義、2つのflow、DSL validation、実行可能なadapter生成、汎用planner/executor、mock E2Eテスト、dry-run plan、差分更新、再実行安全性、実サイト未確認箇所の明示。CLE/KOAN固有ロジックをcoreに追加しない。
+Initial completion criteria: 4 view definitions, 2 flows, DSL validation, executable adapter generation, a generic planner/executor, mock E2E tests, dry-run plan, delta updates, re-run safety, and explicit marking of places not yet confirmed on the real sites. Do not add CLE/KOAN-specific logic to the core.
 
-## 13. 将来の拡張
+## 13. Future extensions
 
-双方向の場合は同一共有viewに対する複数peerの更新をdeltaとして扱い、origin・version・provenance・echo suppression・conflict policyを追加する。逆方向mappingは明示的なputbackを要求し、GetPut/PutGet等の成立条件を検証する。集約された最終成績から個別演習点への逆伝播は一般に一意でないので自動生成しない。CRDTは可換な操作や集合・カウンタ等、適切なデータ型に限定して検討する。外部アプリへの副作用をCRDTだけで解決できると仮定しない。
+For bidirectional propagation, treat updates by multiple peers to the same shared view as deltas, and add origin, version, provenance, echo suppression and conflict policy. Reverse mapping requires an explicit putback, and the conditions under which GetPut/PutGet etc. hold are verified. Back-propagation from an aggregated final grade to individual exercise scores is generally not unique, so it is not generated automatically. CRDTs are considered only for suitable data types such as commutative operations, sets and counters. Do not assume that side effects on external applications can be solved by CRDTs alone.

@@ -19,7 +19,7 @@ identity:
   external_key: [source_key]
   native_key: remote_id
   recorded_columns: [sha256]
-  claim: {match: [title, filename]}    # title alone is ambiguous (同名stemの pdf/pptx が存在)
+  claim: {match: [title, filename]}    # title alone is ambiguous (a pdf and a pptx with the same stem exist)
 read:
   driver: browser
   steps:

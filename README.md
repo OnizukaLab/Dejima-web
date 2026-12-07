@@ -1,128 +1,129 @@
-# Dejima-web v0.8
+# Dejima-web v0.8.1
 
-既存アプリケーション（ファイルシステム、Web UI、API）を **Relational View** として公開し、
-SQL で定義したアプリケーション間の対応に従って更新を伝播する汎用基盤のプロトタイプ。
+A prototype of a generic platform that exposes existing applications (file systems, web UIs, APIs) as
+**Relational Views** and propagates updates between applications according to correspondences defined in SQL.
 
-- 設計仕様: [`DEJIMA_DESIGN.md`](DEJIMA_DESIGN.md)（設計仕様 v0.2。本実装 v0.8 に対応）
-- 実装状況・設計判断・テスト結果・未解決課題: [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md)（現在の状態と未解決課題の一覧は §10）
-- 運用・安全: [`docs/operations.md`](docs/operations.md), [`docs/security.md`](docs/security.md), 実サイト構造の調査記録 [`docs/ui-discovery.md`](docs/ui-discovery.md)
+- Design specification: [`DEJIMA_DESIGN.md`](DEJIMA_DESIGN.md) (design specification v0.2; corresponds to this implementation)
+- Implementation status, design decisions, test results, open issues: [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) (current state and the list of open issues: §10)
+- Operations and safety: [`docs/operations.md`](docs/operations.md), [`docs/security.md`](docs/security.md); survey of the real sites' structures: [`docs/ui-discovery.md`](docs/ui-discovery.md)
 
-## 研究目的
+## Research goal
 
-個人や組織のデータは、API を持たない Web アプリケーションを含む多数のシステムに分散している。
-Dejima は、各システムを **宣言的に定義された Relational View** として扱い、システム間の対応を SQL で書くことで、
-データの同期・連携を **アプリケーション固有のコードを書かずに** 実現することを目指す。
+Data of individuals and organizations is scattered over many systems, including web applications without APIs.
+Dejima treats each system as a **declaratively defined Relational View** and describes the correspondences between
+systems in SQL, aiming to synchronize and integrate data **without writing application-specific code**.
 
-- アプリケーション固有の処理は、View 定義（RVDL）と、それから生成される adapter に閉じ込める。汎用 core にはアプリ固有の処理を置かない。
-- LLM は View 定義や adapter の生成・保守に利用し、通常の更新伝播は決定的なプログラムで実行する。
-- 実システムへの更新は、dry-run（plan）で検証し、承認したものだけを実行する。
-- 認証情報・個人情報はローカルにだけ置き、共有フォルダ・LLM には渡さない。
+- Application-specific processing is confined to View definitions (RVDL) and the adapters generated from them. The generic core contains no application-specific processing.
+- LLMs are used to generate and maintain View definitions and adapters; ordinary update propagation is executed by deterministic programs.
+- Updates to real systems are verified by a dry-run (plan), and only approved plans are executed.
+- Credentials and personal data stay local; they are passed neither to shared folders nor to LLMs.
 
-## アーキテクチャ
+## Architecture
 
 ```
- [既存アプリ]                [Relational View]             [SQL]                 [Relational View]        [既存アプリ]
+ [existing app]                [Relational View]             [SQL]                  [Relational View]        [existing app]
  Filesystem / Web UI  --read-->  base view  --derived view (SQL)-->  flow mapping (SQL)  -->  target view  --write--> Web UI
-                      (driver +                (代数的 IVM で差分保守)     plan (dry-run)          (adapter: 生成)
-                       locator manifest)                                    approve → apply
+                      (driver +                (delta-maintained by        plan (dry-run)          (adapter: generated)
+                       locator manifest)        algebraic IVM)             approve -> apply
 ```
 
-| 層 | 内容 |
+| Layer | Contents |
 |---|---|
-| RVDL（`configs/views/*.yaml`） | schema・主キー・scope・read plan・write plan（insert/update/delete、stage と補償）・完全性検査・機微指定 |
-| locator manifest（`configs/selectors/*.yaml`） | Web UI の要素（role+name / label / css）。未解決（unresolved）の locator を使う操作は BLOCKED |
-| コード生成（`src/dejima/compiler.py`） | View 定義から adapter（`generated/*.py`）を生成。手修正しない |
-| drivers（`src/dejima/drivers`） | filesystem, csv, browser（Playwright）, view（derived view）, mock |
-| derived view / IVM（`ivm.py`, `sqlalg.py`, `zset.py`） | SQL → 関係代数 → Z-set の差分規則で ΔV を自動導出（partition key の宣言不要）。未対応 SQL は検出して partition / 全再計算へ fallback |
-| update propagation（`planner.py`, `executor.py`） | flow の SQL mapping による desired 状態と target の比較（キー単位の判定表）、plan（dry-run）、承認付き apply、pending キー |
-| 回復・補償（`runtime.py`, `store.py`） | stage journal、再開、UNKNOWN の人手解決、PARTIAL の補償、未確定書込みの照合 |
-| 状態（`%LOCALAPPDATA%\dejima`） | state.db（materialization・baseline・binding・journal・plan・IVM 演算子状態）、browser profile、ログ、`params.yaml`。共有フォルダ配下は拒否 |
+| RVDL (`configs/views/*.yaml`) | schema, primary key, scope, read plan, write plan (insert/update/delete, stages and compensation), completeness checks, sensitivity |
+| locator manifest (`configs/selectors/*.yaml`) | elements of web UIs (role+name / label / css). An operation that uses an unresolved locator is BLOCKED |
+| code generation (`src/dejima/compiler.py`) | generates adapters (`generated/*.py`) from View definitions. Not edited by hand |
+| drivers (`src/dejima/drivers`) | filesystem, csv, browser (Playwright), view (derived views), mock |
+| derived views / IVM (`ivm.py`, `sqlalg.py`, `zset.py`) | derives ΔV automatically by SQL -> relational algebra -> delta rules over Z-sets (no partition key needs to be declared). Unsupported SQL is detected and falls back to the partition method / full recomputation |
+| update propagation (`planner.py`, `executor.py`) | compares the desired state given by the flow's SQL mapping with the target (per-key decision table), plan (dry-run), apply with approval, pending keys |
+| recovery and compensation (`runtime.py`, `store.py`) | stage journal, resumption, manual resolution of UNKNOWN operations, compensation of PARTIAL operations, reconciliation of unsettled writes |
+| state (`%LOCALAPPDATA%\dejima`) | state.db (materializations, baselines, bindings, journal, plans, IVM operator states), browser profile, logs, `params.yaml`. Locations inside shared folders are refused |
 
-## 主要機能
+## Main features
 
-- **Relational View 定義言語（RVDL）** と JSON Schema（`schemas/`）、定義の静的検査（`validate`）。
-- **adapter の自動生成**（`compile`）。read / write の手順は宣言から生成される。
-- **Derived View**: `read.driver: view` と SQL で他の view から導出（複数段の連鎖可）。
+- **Relational View definition language (RVDL)** with JSON Schemas (`schemas/`) and static checking of definitions (`validate`).
+- **Automatic generation of adapters** (`compile`). Read and write procedures are generated from the declarations.
+- **Derived Views**: derived from other views with `read.driver: view` and SQL (chains of several levels are allowed).
 - **Incremental View Maintenance**:
-  - 代数的 IVM（既定）: Selection, Projection, Join, Left Join, Group-by / Aggregation, Distinct, UNION ALL, スカラー副問合せ（非相関化）の差分規則。insert / delete / update を重複度つきの Z-set で統一的に扱う。
-  - partition 方式（`incremental.partition_by` の宣言による。比較・fallback 用）、全再計算。`--ivm algebraic|partition|full` で選択。
-  - base view の差分取得: snapshot 比較、`stat`（ファイルの size・mtime で再ハッシュを省略）、`changes`（変更ログ）。
-- **Update Propagation**: plan（dry-run、書込みなし）→ 承認（plan hash）→ apply。delta 伝播（変化したキーだけを処理し、何もなければ target を読まない）、hold（保留理由）、conflict 検出、本番ゲート（`production_enabled`）。
-- **Verified Initialization**（`init-delta`）: target と一致を確認できたキーだけを伝播済みと記録。
-- **Compensation / Recovery**: 多段の書込み（stage）の journal、失敗後の再開、補償、UNKNOWN の解決。
-- **機微データの保護**: `safety.sensitive` の view は値をコンソールに出さずローカルログへ。
+  - algebraic IVM (default): delta rules for Selection, Projection, Join, Left Join, Group-by / Aggregation, Distinct, UNION ALL and scalar subqueries (decorrelated). Insert / delete / update are handled uniformly as Z-sets with multiplicities.
+  - the partition method (by an `incremental.partition_by` declaration; for comparison and fallback) and full recomputation. Selected with `--ivm algebraic|partition|full`.
+  - delta acquisition of base views: snapshot comparison, `stat` (skips re-hashing files by size and mtime), `changes` (change logs).
+- **Update Propagation**: plan (dry-run, no writes) -> approval (plan hash) -> apply. Delta propagation (only changed keys are processed; the target is not read when nothing is pending), holds (with reasons), conflict detection, a production gate (`production_enabled`).
+- **Verified Initialization** (`init-delta`): records as propagated only the keys confirmed to match the target.
+- **Compensation / Recovery**: a journal of multi-stage writes (stages), resumption after failures, compensation, resolution of UNKNOWN operations.
+- **Protection of sensitive data**: values of `safety.sensitive` views are not printed to the console but written to local logs.
 
-## インストール（Windows / PowerShell）
+## Installation (Windows / PowerShell)
 
-前提: Python 3.12（`py -3.12`）。リポジトリは共有フォルダに置いてもよいが、venv と実行状態はその外に作る。
+Prerequisite: Python 3.12 (`py -3.12`). The repository may be placed in a shared folder, but the venv and the runtime state are created outside it.
 
 ```powershell
 git clone https://github.com/OnizukaLab/Dejima-web.git
 cd Dejima-web
-powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1   # %LOCALAPPDATA%\dejima\venv を作成、依存と Chromium を導入
+powershell -ExecutionPolicy Bypass -File .\scripts\install.ps1   # creates %LOCALAPPDATA%\dejima\venv and installs the dependencies and Chromium
 ```
 
-依存は `requirements.lock`（pydantic, PyYAML, Jinja2, playwright, pytest）。
-マシン固有のパラメータ（例: 講義資料フォルダ `MATERIALS_ROOT`）は `%LOCALAPPDATA%\dejima\params.yaml` に書く
-（共有してよい非秘密の既定値は `configs/params.defaults.yaml`、環境変数 `DEJIMA_PARAM_<NAME>` でも上書き可）。
+Dependencies are pinned in `requirements.lock` (pydantic, PyYAML, Jinja2, playwright, pytest).
+Machine-specific parameters (e.g. the lecture-materials folder `MATERIALS_ROOT`) go into `%LOCALAPPDATA%\dejima\params.yaml`
+(shareable non-secret defaults are in `configs/params.defaults.yaml`; environment variables `DEJIMA_PARAM_<NAME>` also override them).
 
-## 実行方法
+## Usage
 
-スクリプト実行が無効な環境では `powershell -ExecutionPolicy Bypass -File .\scripts\dejima.ps1 <サブコマンド>` で実行する。
+Where script execution is disabled, run `powershell -ExecutionPolicy Bypass -File .\scripts\dejima.ps1 <subcommand>`.
 
 ```powershell
 .\scripts\dejima.ps1 --version
-.\scripts\dejima.ps1 validate                       # 定義の検査（read / write の BLOCKED を一覧）
-.\scripts\dejima.ps1 compile                        # generated/ を再生成
-.\scripts\dejima.ps1 pull --view fs_materials       # 読み取りのみ
-.\scripts\dejima.ps1 refresh --view published_materials   # 増分保守して差分を表示（--full で全件読取・全再計算）
-.\scripts\dejima.ps1 ivm-check --view published_materials # 増分保守の結果 = 全再計算の結果 かを検査
-.\scripts\dejima.ps1 plan --flow fs_to_cle          # dry-run：読み取り＋差分のみ。何も書かない
-.\scripts\dejima.ps1 apply --plan <PLAN_ID> --approve <plan_hash の先頭8文字以上>
+.\scripts\dejima.ps1 validate                       # check the definitions (lists BLOCKED reads / writes)
+.\scripts\dejima.ps1 compile                        # regenerate generated/
+.\scripts\dejima.ps1 pull --view fs_materials       # read only
+.\scripts\dejima.ps1 refresh --view published_materials   # maintain incrementally and show the delta (--full: read everything, recompute everything)
+.\scripts\dejima.ps1 ivm-check --view published_materials # check that the incrementally maintained result = the full recomputation
+.\scripts\dejima.ps1 plan --flow fs_to_cle          # dry-run: reads and the delta only; writes nothing
+.\scripts\dejima.ps1 apply --plan <PLAN_ID> --approve <first 8+ characters of the plan_hash>
 .\scripts\dejima.ps1 init-delta --flow fs_to_cle    # verified initialization
-.\scripts\dejima.ps1 resolve --op <OP_ID> --native-id <ID>        # UNKNOWN 操作の人手解決
-.\scripts\dejima.ps1 compensate --op <OP_ID> --approve <OP_ID の先頭8文字>
-.\scripts\dejima.ps1 discover --view cle_lectures   # headed browser でログインと構造調査
-.\scripts\dejima.ps1 credentials set --name <NAME>  # 自動サインイン用の ID/パスワードを OS の資格情報ストアへ（対話入力のみ）
-.\scripts\dejima.ps1 --ivm partition plan --flow cle_to_koan     # IVM の方式を指定（既定 algebraic）
-.\scripts\dejima.ps1 --reveal plan --flow cle_to_koan            # 自分の端末でのみ：機微 view の値を表示
-.\scripts\test.ps1 -q                               # テスト
+.\scripts\dejima.ps1 resolve --op <OP_ID> --native-id <ID>        # manual resolution of an UNKNOWN operation
+.\scripts\dejima.ps1 compensate --op <OP_ID> --approve <first 8 characters of the OP_ID>
+.\scripts\dejima.ps1 discover --view cle_lectures   # headed browser for signing in and surveying structures
+.\scripts\dejima.ps1 credentials set --name <NAME>  # store an ID / password for automatic sign-in in the OS credential store (interactive input only)
+.\scripts\dejima.ps1 --ivm partition plan --flow cle_to_koan     # choose the IVM method (default: algebraic)
+.\scripts\dejima.ps1 --reveal plan --flow cle_to_koan            # only on your own machine: show the values of sensitive views
+.\scripts\test.ps1 -q                               # tests
 ```
 
-`safety.sensitive: true` の view（成績関係）を含む操作では、学籍番号・成績・エラー詳細をコンソールに出さず
-`%LOCALAPPDATA%\dejima\logs\` に書く。成績の pull/plan は利用者自身の端末で実行し、AI アシスタントの会話には流さない。
+For operations involving `safety.sensitive: true` views (the grade-related ones), student IDs, grades and error details are
+not printed to the console but written to `%LOCALAPPDATA%\dejima\logs\`. Run grade pulls/plans on your own machine and do not
+pass them into conversations with AI assistants.
 
-## 応用事例
+## Applications
 
-| flow | 内容 | 状態（v0.8） |
+| flow | Contents | Status (v0.8) |
 |---|---|---|
-| `fs_to_cle` | Dropbox の講義資料フォルダ（`fs_materials`）→ derived view `published_materials`（各回の最新版、公開済みの回まで）→ CLE（Blackboard Ultra）の各回の講義資料 Document（`cle_lecture_docs`）。追加・版の置換 | 実サイトで追加・置換を実行済み |
-| `cle_to_koan` | CLE の成績表（`cle_grades`）と課題一覧（`cle_gradable_items`）→ derived view `exercise_columns`・`final_grades`（100 点満点への換算、未採点等は hold）→ KOAN の成績入力（`koan_grades`）に **一時保存** | 実サイトで一時保存を実行済み。確定は禁止（locator を forbidden に指定） |
+| `fs_to_cle` | the lecture-materials folder in Dropbox (`fs_materials`) -> derived view `published_materials` (latest version of each lecture, up to the lectures published so far) -> the lecture-materials Document of each lecture in CLE (Blackboard Ultra) (`cle_lecture_docs`). Insertion and replacement of versions | insertion and replacement executed on the real site |
+| `cle_to_koan` | the CLE gradebook (`cle_grades`) and gradable-item list (`cle_gradable_items`) -> derived views `exercise_columns` and `final_grades` (conversion to a 100-point scale; ungraded etc. are held) -> grade entry in KOAN (`koan_grades`), **temporary save** (`一時保存`) only | temporary save executed on the real site. Finalization (`確定`) is forbidden (its locators are declared forbidden) |
 
-架空の応用（CSV 目録 → 図書館システム、`tests/fixtures/fictional`）で、core を変更せずに新しいアプリケーションを追加できることを検証している。
+A fictional application (CSV catalog -> library system, `tests/fixtures/fictional`) verifies that a new application can be added without changing the core.
 
-### 新しいアプリケーションを追加するには
+### Adding a new application
 
-1. `configs/views/<name>.yaml` に schema / scope / read steps / write steps を書く。
-2. Web UI なら `configs/selectors/<app>.yaml` に locator を書く（未確定のものは `status: unresolved`）。
-3. `configs/flows/<flow>.yaml` に SQL mapping と policy を書く。
-4. `validate` → `compile` → `plan`。core（`src/dejima`）の変更は不要。
+1. Write the schema / scope / read steps / write steps in `configs/views/<name>.yaml`.
+2. For a web UI, write the locators in `configs/selectors/<app>.yaml` (unconfirmed ones as `status: unresolved`).
+3. Write the SQL mapping and the policy in `configs/flows/<flow>.yaml`.
+4. `validate` -> `compile` -> `plan`. No change to the core (`src/dejima`) is needed.
 
-## テスト
+## Tests
 
 ```powershell
 .\scripts\test.ps1 -q
 ```
 
-- 単体: DSL・コード生成・SQL 型・CLI・汎用性（core にアプリ固有名がないこと）・代数的 IVM（ランダムな変更列で差分計算 = 全再計算）。
-- 結合: 実サイトの構造を再現した mock（`tests/fixtures/mock_real.py`）での E2E、IVM、回復・補償、自動サインイン、架空アプリ。
-- **v0.8 の結果: 237 passed, 2 skipped**（2026-12-07、Windows 11、Python 3.12.10）。
+- Unit: DSL, code generation, SQL types, CLI, genericity (no application-specific names in the core), algebraic IVM (delta computation = full recomputation over random change sequences).
+- Integration: end-to-end tests on mocks that reproduce the structures of the real sites (`tests/fixtures/mock_real.py`), IVM, recovery and compensation, automatic sign-in, the fictional application.
+- **Results: v0.8: 237 passed, 2 skipped (2026-12-07, Windows 11, Python 3.12.10). v0.8.1 (English documentation only): unit tests 93 passed.**
 
-## 現状の制約
+## Current limitations
 
-- Windows（PowerShell、`%LOCALAPPDATA%`、OS の資格情報ストア）を前提に開発・検証している。
-- 一方向の伝播のみ。双方向同期・削除の伝播は範囲外。
-- 代数的 IVM の集約は影響グループの再集約（COUNT/SUM の加減による更新は未実装）。RIGHT/FULL 結合、EXISTS/IN 副問合せ、非等値の相関副問合せ、window 関数、LIMIT、UNION（重複除去）は未対応（検出して fallback）。性能評価は未実施。
-- CLE ではファイルの sha256 を観測できない（asserted として扱う）。
-- conflict（concurrent / target_missing）の解消操作は未実装（人手で揃える）。
-- 詳細は `IMPLEMENTATION_STATUS.md` §10。
+- Developed and verified on Windows (PowerShell, `%LOCALAPPDATA%`, the OS credential store).
+- One-way propagation only. Bidirectional synchronization and propagation of deletions are out of scope.
+- Aggregation in the algebraic IVM re-aggregates the affected groups (updates by adding/subtracting COUNT/SUM are not implemented). RIGHT/FULL joins, EXISTS/IN subqueries, non-equality correlated subqueries, window functions, LIMIT and UNION (with duplicate elimination) are unsupported (detected, with fallback). No performance evaluation yet.
+- CLE does not expose files' sha256 (treated as asserted).
+- No operation for resolving conflicts (concurrent / target_missing) yet (aligned by hand).
+- Details: `IMPLEMENTATION_STATUS.md` §10.

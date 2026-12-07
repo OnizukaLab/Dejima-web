@@ -43,7 +43,7 @@ class RealState:
     overlay_clicks: int = 0
     # gradebook
     columns: list = field(default_factory=list)  # [(col_pk, title)]
-    max_points: dict = field(default_factory=dict)  # col_pk -> 最高点 (gradable-item list); default 10
+    max_points: dict = field(default_factory=dict)  # col_pk -> 最高点 (maximum points; gradable-item list); default 10
     students: list = field(default_factory=list)  # [(user_pk, student_id, name)]
     cells: dict = field(default_factory=dict)  # (user_pk, col_pk) -> (score_text, icon_label or None)
     drop_cell: tuple | None = None  # (user_pk, col_pk) not rendered (fault)
@@ -52,8 +52,8 @@ class RealState:
     koan_code: str = "000001"
     koan_rows: list = field(default_factory=list)  # [(student_id, name, grade, saved, finalized, disabled)]
     koan_display: str = "9999"
-    # write side, as surveyed 2026-12-07: "保存・登録内容チェック画面へ" -> check screen with the radio
-    # registrationMethod (1 一時保存 default / 7 確定) and one button "上記内容で一時保存または確定". The
+    # write side, as surveyed 2026-12-07: "保存・登録内容チェック画面へ" (go to the check screen) -> check screen with the radio
+    # registrationMethod (1 一時保存 = temporary save, default / 7 確定 = finalize) and one button "上記内容で一時保存または確定". The
     # confirmation after it is NOT observed: the mock asks koan_confirm (None = no dialog)
     koan_pending: dict = field(default_factory=dict)
     koan_saves: int = 0
@@ -256,7 +256,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/_koan_check":  # the form's values go to the check screen (nothing stored yet)
             st.koan_pending = json.loads(body.decode("utf-8"))
             return self._send("ok")
-        if u.path == "/_koan_save":  # 一時保存: every row of the form is stored as shown on the check screen
+        if u.path == "/_koan_save":  # 一時保存 (temporary save): every row of the form is stored as shown on the check screen
             st.koan_saves += 1
             st.koan_rows = [(sid, n, st.koan_pending.get(sid, g) if not dis else g,
                              st.koan_pending.get(sid, g) if not dis else sv, fin, dis)
@@ -471,7 +471,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(body, script=GRID_JS.replace("__DATA__", json.dumps(data, ensure_ascii=False)))
 
     # ---------------------------------------------------------------- KOAN
-    def _items(self):  # gradable-item list as surveyed 2026-12-07 (項目 / カテゴリ / 最高点 / 期限日 / ...)
+    def _items(self):  # gradable-item list as surveyed 2026-12-07 (項目 / カテゴリ / 最高点 / 期限日 / ... = item / category / maximum points / due date / ...)
         st = self.st
         rows = "".join(
             f'<tr class="drag-element tabular-row grade-list js-row" data-column-id="{cpk}">'

@@ -1,6 +1,6 @@
 # Lecture documents of the CLE course outline with their PDF (one row = one lecture = one Ultra
-# Document "N 講義資料" holding one file block). Target of fs_to_cle.
-# Survey 2026-12-07: "作成 > ドキュメント" at the top of the outline creates a hidden, empty
+# Document "N 講義資料" (lecture materials N) holding one file block). Target of fs_to_cle.
+# Survey 2026-12-07: "作成 > ドキュメント" (create > document) at the top of the outline creates a hidden, empty
 # document immediately (before saving); its title, file and visibility are then edited and saved.
 version: 1
 view: cle_lecture_docs
@@ -62,8 +62,8 @@ write:
           - {op: navigate, page_ref: cle.outline}
           - {op: assert_scope, ref: cle.course_identity}
           - {op: click, locator_ref: cle.outline.add_at_top}       # "+" above the first item
-          - {op: click, locator_ref: cle.outline.add_menu.create}  # 作成
-          - {op: click, locator_ref: cle.create.document}          # ドキュメント: creates a hidden empty document
+          - {op: click, locator_ref: cle.outline.add_menu.create}  # 作成 (create)
+          - {op: click, locator_ref: cle.create.document}          # ドキュメント (document): creates a hidden empty document
           - {op: wait_visible, locator_ref: cle.document.title_edit}
         capture:   # observed 2026-12-07: the editor URL is .../document/<new id>?view=content&state=new
           document_id: {from: url, pattern: '/document/(_\d+_\d+)'}
@@ -89,7 +89,7 @@ write:
           - {op: click, locator_ref: cle.document.file_options_save}      # keep the default display options
           - {op: wait_visible, locator_ref: cle.document.file_block_by_name, args: {filename: new.filename}}
           - {op: click, locator_ref: cle.document.visibility}
-          - {op: click, locator_ref: cle.document.visibility_visible}     # 学生に表示
+          - {op: click, locator_ref: cle.document.visibility_visible}     # 学生に表示 (visible to students)
           - {op: click, locator_ref: cle.document.save}
           - {op: wait_hidden, locator_ref: cle.document.save, timeout_ms: 60000}
     verify: readback

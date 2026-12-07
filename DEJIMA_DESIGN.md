@@ -1,91 +1,91 @@
-# Dejima: 個人データとアプリケーションの双方向連携基盤 — 設計仕様 v0.2
+# Dejima: A Bidirectional Integration Platform for Personal Data and Applications — Design Specification v0.2
 
-- 版: v0.2（2026-12-07）。v0.1（初期実装指示、`docs/archive/DEJIMA_DESIGN_v0.1.md`）と、実装中の設計判断 D1–D37 と、ChatGPT 設計レビュー（2026-12-07）を反映した。
-- 実装: Dejima-web v0.8（Phase 2 完了時点。§7.3a の代数的 IVM を含む）。
-- 本書は **設計仕様** だけを書く。実装の有無、テスト結果、実サイトの調査状況、未解決課題は `IMPLEMENTATION_STATUS.md` に書く。本書の各機能が「実装済み／mock でのみ検証／設計のみ」のどれにあたるかも、そちらの §2 の対応表で示す。
-- 設計判断番号（D1…）と本書の節の対応は付録 A にまとめた。
-
----
-
-## 1. 目的・範囲・原則
-
-### 1.1 目的
-既存のアプリケーションを置き換えずに、ファイルシステム、Web UI、API を同じ **relational view**（型付きの行、主キー、capability）として公開する。そのうえで、view 間の対応を SQL で宣言し、変更を差分だけ伝播する。
-
-この基盤は Dejima の共有 view と双方向変換の考え方を援用する。ただし、外部アプリのトランザクションは制御できない。そのため、atomicity や exactly-once は保証しない。代わりに、伝播の各段階を検証可能で、再開可能で、補償可能にする（§9）。
-
-### 1.2 応用例（基盤の一部ではない）
-- (A) 講義資料: Filesystem（Dropbox フォルダ）→ CLE の講義 Document
-- (B) 成績: CLE の成績表 → 換算 → KOAN の成績登録（一時保存まで）
-
-ファイルシステム、CLE、KOAN は応用例にすぎない。core（`src/dejima`）にはアプリ固有の名前や処理を置かない。この規則は genericity テストで機械的に検査する。
-
-### 1.3 原則
-1. **アプリ固有の処理は宣言的な定義に閉じ込める。** 対象は view 定義（RVDL）、manifest（locator）、flow 定義、およびそこから生成される adapter であり、core は汎用の命令だけを実装する。
-2. **LLM は定義の作成と調査に使う。** 通常の伝播は決定的なプログラムで実行する。実行時に LLM は要らない。
-3. **実システムを更新する前に dry-run（plan）を作る。** 承認は plan hash に結び付ける。成績の登録や確定は、明示的な承認なしには実行しない。成績の確定は自動化の範囲外とする。
-4. **機微情報はローカル処理に限る。** 学籍番号、成績、認証情報は共有フォルダに保存せず、LLM や共有ログにも出さない（§10）。
-5. **未確認のことを推測で埋めない。** 調査していない locator は `unresolved` とし、その経路は BLOCKED になる。
-6. **削除は伝播しない**（`delete: never`）。補償としての削除も、承認付きの明示的な操作に限る。
-
-### 1.4 範囲外
-CRDT、常時同期デーモン、任意の Web ページの完全自動理解、資料の自動削除、成績の自動確定、双方向同期（§13 の将来拡張）。
+- Version: v0.2 (2026-12-07). Incorporates v0.1 (the initial implementation instructions, `docs/archive/DEJIMA_DESIGN_v0.1.md`), the design decisions D1–D37 made during implementation, and the ChatGPT design review (2026-12-07).
+- Implementation: Dejima-web v0.8.1 (as of the completion of Phase 2, including the algebraic IVM of §7.3a; v0.8.1 = v0.8 with English documentation).
+- This document contains **only the design specification**. Whether something is implemented, test results, the status of investigations of the real sites, and open issues are recorded in `IMPLEMENTATION_STATUS.md`. Which of "implemented / verified only with mocks / design only" applies to each feature of this document is also shown there, in the correspondence table of its §2.
+- The correspondence between design decision numbers (D1…) and the sections of this document is summarized in Appendix A.
 
 ---
 
-## 2. アーキテクチャ
+## 1. Purpose, Scope, and Principles
+
+### 1.1 Purpose
+Without replacing existing applications, expose file systems, Web UIs, and APIs as the same kind of **relational view** (typed rows, primary keys, capabilities). On top of that, declare the correspondences between views in SQL and propagate changes as deltas only.
+
+This platform borrows the ideas of Dejima's shared views and bidirectional transformations. However, it cannot control the transactions of external applications. Therefore it does not guarantee atomicity or exactly-once delivery. Instead, it makes each stage of propagation verifiable, resumable, and compensable (§9).
+
+### 1.2 Application examples (not part of the platform)
+- (A) Lecture materials: Filesystem (a Dropbox folder) → lecture Documents in CLE
+- (B) Grades: CLE gradebook → conversion → KOAN grade registration (up to temporary save only)
+
+The file system, CLE, and KOAN are merely application examples. The core (`src/dejima`) contains no application-specific names or logic. This rule is checked mechanically by the genericity tests.
+
+### 1.3 Principles
+1. **Confine application-specific logic to declarative definitions.** These are view definitions (RVDL), manifests (locators), flow definitions, and the adapters generated from them; the core implements only generic instructions.
+2. **LLMs are used for writing definitions and for investigation.** Normal propagation is executed by deterministic programs. No LLM is needed at run time.
+3. **Produce a dry-run (plan) before updating a real system.** Approval is bound to the plan hash. Registration or finalization of grades is never executed without explicit approval. Finalizing grades is outside the scope of automation.
+4. **Sensitive information is processed locally only.** Student IDs, grades, and credentials are not stored in shared folders and are not exposed to LLMs or shared logs (§10).
+5. **Do not fill in unverified facts with guesses.** A locator that has not been investigated is marked `unresolved`, and any path that uses it becomes BLOCKED.
+6. **Deletions are not propagated** (`delete: never`). Deletion as compensation is also limited to explicit operations with approval.
+
+### 1.4 Out of scope
+CRDTs, always-on synchronization daemons, fully automatic understanding of arbitrary Web pages, automatic deletion of materials, automatic finalization of grades, bidirectional synchronization (future extension in §15).
+
+---
+
+## 2. Architecture
 
 ```text
- 外部システム        Filesystem        Web UI (CLE, KOAN)        API / CSV
+ External systems    Filesystem        Web UI (CLE, KOAN)        API / CSV
                         |                   |                       |
- 生成 adapter     read / write / read_changes（共通 protocol, driver は汎用）
+ Generated adapter  read / write / read_changes (common protocol, generic drivers)
                         |                   |                       |
- base views      fs_materials         cle_grades, ...          (任意)
- (差分取得)       └─ delta: stat ─┘    └─ delta: snapshot ─┘   └─ delta: changes
+ base views      fs_materials         cle_grades, ...          (optional)
+ (delta capture)  └─ delta: stat ─┘    └─ delta: snapshot ─┘   └─ delta: changes
                         |
- derived views   published_materials, final_grades       ← SQL（read_view + transform）
- (IVM)           ΔV = f(ΔR)（partition-local な再計算。非局所なら全再計算）
+ derived views   published_materials, final_grades       ← SQL (read_view + transform)
+ (IVM)           ΔV = f(ΔR) (partition-local recomputation; full recomputation if non-local)
                         |
- flows           mapping SQL → D（目標の行）。D も 1 つの derived view として増分保守
+ flows           mapping SQL → D (desired rows). D is also maintained incrementally as a derived view
                         |
- planner         pending = {k | D[k] ≠ P[k]}（P = 伝播済み）→ target T と baseline B で判定表
+ planner         pending = {k | D[k] ≠ P[k]} (P = propagated) → decision table using target T and baseline B
                         |
- approval        plan hash に結び付いた明示承認（production gate）
+ approval        explicit approval bound to the plan hash (production gate)
                         |
- executor        stage 単位の journal → precondition → apply → postcondition → readback
-                 失敗時: 再開（forward recovery）または補償（承認付き）
+ executor        per-stage journal → precondition → apply → postcondition → readback
+                 on failure: resume (forward recovery) or compensate (with approval)
                         |
- local state     %LOCALAPPDATA%\dejima\state.db（snapshot, materialization, binding, baseline, journal）
+ local state     %LOCALAPPDATA%\dejima\state.db (snapshot, materialization, binding, baseline, journal)
 ```
 
-core は CLE、KOAN、course ID、採点式、UI selector を一切知らない。新しい source や target は、定義の追加だけで扱えるようにする。read だけの source も扱える。各 adapter の read と write は独立に定義する。read の逆関数が存在するとは仮定しない。
+The core knows nothing about CLE, KOAN, course IDs, grading formulas, or UI selectors. New sources and targets can be handled just by adding definitions. Read-only sources are also supported. The read and write of each adapter are defined independently. We do not assume that an inverse of read exists.
 
 ---
 
-## 3. 技術構成
-- Python 3.12、Pydantic v2（DSL の IR 検証）、PyYAML（`safe_load`。重複キーは拒否）、SQLite（snapshot、journal、SQL 評価）、Playwright（Chromium）、Jinja2（コード生成）、pytest。
-- SQL は単一の SELECT（WITH を含む）に限る。一時 DB と authorizer で副作用を禁止する。外部ファイルの読み込み、任意の Python 式、shell 実行は DSL から許さない。decimal は正規化した文字列で保持する。集約関数 `dsum()`、関数 `dadd/dmul/dround`、正規表現関数 `regex_extract/regex_match` を提供する。
-- UI に公式の API や CSV の export/import がある場合は、許可された範囲でそれを優先する。browser automation は通常のユーザ操作を再現するだけとし、MFA、CAPTCHA、アクセス制限を回避しない。
+## 3. Technology Stack
+- Python 3.12, Pydantic v2 (validation of the DSL IR), PyYAML (`safe_load`; duplicate keys are rejected), SQLite (snapshots, journal, SQL evaluation), Playwright (Chromium), Jinja2 (code generation), pytest.
+- SQL is limited to a single SELECT (including WITH). Side effects are prohibited by using a temporary DB and an authorizer. The DSL does not allow reading external files, arbitrary Python expressions, or shell execution. Decimals are held as normalized strings. The aggregate function `dsum()`, the functions `dadd/dmul/dround`, and the regular-expression functions `regex_extract/regex_match` are provided.
+- When a UI has an official API or CSV export/import, that is preferred within the permitted range. Browser automation only reproduces ordinary user operations and does not circumvent MFA, CAPTCHAs, or access restrictions.
 
-## 4. ディレクトリ構成
+## 4. Directory Layout
 ```text
 dejima/
   DEJIMA_DESIGN.md  IMPLEMENTATION_STATUS.md  README.md
-  configs/{views,flows,selectors}/*.yaml, params.defaults.yaml   # アプリ固有の定義（共有可、実データなし）
+  configs/{views,flows,selectors}/*.yaml, params.defaults.yaml   # application-specific definitions (shareable, no real data)
   schemas/{view,flow,manifest}.schema.json
   src/dejima/   dsl, compiler, templates/, runtime, adapter, drivers/{filesystem,browser,mock,csvfile,view},
                 mapping, ivm, planner, executor, store, credentials, discover, cli
-  generated/    生成 adapter（決定的。手で修正しない）
+  generated/    generated adapters (deterministic; do not edit by hand)
   tests/{unit,integration,fixtures}/   docs/{ui-discovery,security,operations}.md, docs/archive/
 ```
 
 ---
 
-## 5. RVDL v0.2（Relational View Definition Language）
+## 5. RVDL v0.2 (Relational View Definition Language)
 
-YAML で書き、Pydantic IR に正規化する。未知のフィールド、重複キー、未定義の列、型の不一致は拒否する。
+Written in YAML and normalized into a Pydantic IR. Unknown fields, duplicate keys, undefined columns, and type mismatches are rejected.
 
-### 5.1 view の共通部
+### 5.1 Common part of a view
 ```yaml
 version: 1
 view: <name>
@@ -93,61 +93,61 @@ schema:
   columns: {<col>: {type: string|integer|decimal|boolean|datetime|path|sha256, nullable: bool,
                     compare: {...}, pattern: <regex>}}
   primary_key: [<col>...]
-capabilities: [read, insert, update]      # delete は任意（既定は伝播しない）
-scope: {kind: fixed, id: '${PARAM}:...'}  # scope が違う view どうしは比較も更新もしない
-manifest: <manifest名>                    # browser の locator / page / table（D1）
+capabilities: [read, insert, update]      # delete is optional (not propagated by default)
+scope: {kind: fixed, id: '${PARAM}:...'}  # views with different scopes are never compared or updated against each other
+manifest: <manifest name>                 # browser locators / pages / tables (D1)
 safety: {sensitive: bool, production_gate: bool}
 ```
-- キーに NULL は使えない。unknown、NULL、0 は区別する。decimal を暗黙に float にしない。
-- `pattern` は target が受け付ける値の範囲を表す。範囲外の値は書かずに hold にする（D33）。
-- `${PARAM}` は `%LOCALAPPDATA%\dejima\params.yaml`、環境変数、`configs/params.defaults.yaml` から解決する。解決できない参照は BLOCKED にする（D13、D22）。
+- NULL cannot be used in keys. unknown, NULL, and 0 are distinguished. Decimals are never implicitly converted to float.
+- `pattern` expresses the range of values the target accepts. Out-of-range values are not written but put on hold (D33).
+- `${PARAM}` is resolved from `%LOCALAPPDATA%\dejima\params.yaml`, environment variables, and `configs/params.defaults.yaml`. Unresolvable references become BLOCKED (D13, D22).
 
 ### 5.2 read
 ```yaml
 read:
   driver: filesystem | browser | mock | csv | view
-  steps: [...]                 # 型付き命令列（下表）
-  emit: {col: {from: field}}   # 1 表の射影
-  transform: {sql: ...}        # 生の表（into）→ 型付きの行（D3）
+  steps: [...]                 # typed instruction sequence (table below)
+  emit: {col: {from: field}}   # projection of a single table
+  transform: {sql: ...}        # raw table (into) → typed rows (D3)
   raw_types: {...}
   completeness: {required: true, min_rows: n, checks: [{sql, message}]}   # D33
-  delta: {...}                 # 差分の取得方法（§7.2）
-incremental: {...}             # derived view の増分保守（§7.3）
+  delta: {...}                 # how deltas are captured (§7.2)
+incremental: {...}             # incremental maintenance of derived views (§7.3)
 ```
 
-| driver | 命令 |
+| driver | instructions |
 |---|---|
-| filesystem | `scan_files`（root、include/exclude、recursive、`online_only: fail|hydrate|skip`）。symlink と root 外は拒否し、読み込み中の変更を検出する |
-| browser | `navigate`, `follow`, `assert_scope`, `assert_visible`, `assert_unique`, `extract_rows`（pagination `load_more|scroll`、`stable_ms`）, `extract_each`, `click`, `fill`, `select`, `upload`（`expect_sha256`）, `wait_visible`, `wait_hidden`, `capture` |
-| view | `read_view`（他の view の行を raw table として読む。D37） |
-| mock / csv | 架空アプリ用とローカル CSV 用（D14） |
+| filesystem | `scan_files` (root, include/exclude, recursive, `online_only: fail|hydrate|skip`). Symlinks and paths outside the root are rejected, and changes during reading are detected |
+| browser | `navigate`, `follow`, `assert_scope`, `assert_visible`, `assert_unique`, `extract_rows` (pagination `load_more|scroll`, `stable_ms`), `extract_each`, `click`, `fill`, `select`, `upload` (`expect_sha256`), `wait_visible`, `wait_hidden`, `capture` |
+| view | `read_view` (reads the rows of another view as a raw table; D37) |
+| mock / csv | for fictional applications and for local CSV files (D14) |
 
-locator は manifest に記号として置く（D1）。指定方法は role+name、testid、label、text、css、frame、within のいずれか。`status: unresolved` の locator を使う経路は BLOCKED になる（D2、D31）。`forbidden: true` の locator（成績確定、削除など）を参照する定義はコンパイルエラーになる（D18）。クリック方法は `click: pointer|dispatch` で選ぶ。ファイル選択には `file_chooser: true` を使い、manifest に `file_picker: input` を指定するとページ読込前に File System Access API を隠す（D37）。自動サインインは manifest の `login:` に宣言する（D35）。
+Locators are placed symbolically in the manifest (D1). They are specified by one of role+name, testid, label, text, css, frame, or within. A path that uses a locator with `status: unresolved` becomes BLOCKED (D2, D31). A definition that references a locator with `forbidden: true` (grade finalization, deletion, etc.) is a compile error (D18). The click method is chosen with `click: pointer|dispatch`. File selection uses `file_chooser: true`; specifying `file_picker: input` in the manifest hides the File System Access API before the page loads (D37). Automatic sign-in is declared in the manifest's `login:` (D35).
 
-### 5.3 identity binding（外部キーを持てない target）
+### 5.3 Identity binding (targets that cannot hold external keys)
 ```yaml
 identity:
-  external_key: [lecture_no]   # flow のキー（target には保存できない）
-  native_key: document_id      # target の ID
-  recorded_columns: [sha256]   # target で観測できない列。書込み時に記録する（provenance=asserted、D5）
-  claim: {match: [title], adopt_match: [...]}   # 新規作成した item の特定、未管理 item の取り込み（D4、D11、D36）
+  external_key: [lecture_no]   # the flow's key (cannot be stored in the target)
+  native_key: document_id      # the target's ID
+  recorded_columns: [sha256]   # columns not observable in the target; recorded at write time (provenance=asserted, D5)
+  claim: {match: [title], adopt_match: [...]}   # identifying newly created items, adopting unmanaged items (D4, D11, D36)
 ```
-binding（native → external key）は local state に置く。read のとき、binding のある item は管理対象の行になり、ない item は未管理（unmanaged）になる。同じ claim 値を持つ未管理 item があれば、insert は `unmanaged_duplicate` で止める（D20）。
+Bindings (native → external key) are kept in local state. On read, items with a binding become managed rows, and items without one become unmanaged. If an unmanaged item with the same claim value exists, an insert stops with `unmanaged_duplicate` (D20).
 
 ### 5.4 write
 ```yaml
 write:
-  driver: <省略時は read.driver>
+  driver: <defaults to read.driver>
   insert | update | delete:
     guard: {column: registration_status, in: [unregistered, draft]}   # D16
     verify: readback
-    steps: [...]          # 単一段階の書込み（従来形）
-    stages: [...]         # 多段階の書込み（§9.2）。steps と排他
-  update_batch:           # 画面単位の一括保存（§9.5）
+    steps: [...]          # single-stage write (traditional form)
+    stages: [...]         # multi-stage write (§9.2). Mutually exclusive with steps
+  update_batch:           # per-screen batch save (§9.5)
     max_rows: n
     steps: [..., {op: for_each_op, steps: [...]}, ...]
 ```
-binding の参照先は次のとおり: `new.x`（目標の値）、`old.x`（現在の値）、`key.x`、`ctx.x`（param）、`cap.x`（§9.2 で捕捉した値）。
+Bindings can refer to the following: `new.x` (desired value), `old.x` (current value), `key.x`, `ctx.x` (param), `cap.x` (value captured in §9.2).
 
 ### 5.5 flow
 ```yaml
@@ -156,11 +156,11 @@ flow: <name>
 sources: [<view>...]
 target: <view>
 mapping:
-  sql: SELECT ...                     # D: 目標の行。列名は target の列
+  sql: SELECT ...                     # D: desired rows. Column names are the target's columns
   key: [...]
-  managed_columns: [...]             # 比較と書込みの対象
-  payload_columns: [...]             # 書込みにだけ使う（例: file_path）
-  holds: {sql: SELECT <key>, reason}  # 保留の理由（D6）
+  managed_columns: [...]             # compared and written
+  payload_columns: [...]             # used only for writing (e.g. file_path)
+  holds: {sql: SELECT <key>, reason}  # reasons for hold (D6)
   incremental: {partition_by: {...}, output: <col>}   # §7.3
 policy:
   propagation: full | delta           # §7
@@ -168,373 +168,373 @@ policy:
   delete: never;  conflict: stop
   on_target_change: keep | stop | overwrite      # D36
   unmanaged_duplicate: stop | adopt              # D36
-  production_enabled: bool                       # production_gate のある target では必須（D10）
+  production_enabled: bool                       # mandatory for targets with production_gate (D10)
   plan_ttl_minutes: 60
 ```
 
-### 5.6 derived view（D37）
+### 5.6 Derived view (D37)
 ```yaml
 read:
   driver: view
   steps: [{op: read_view, view: fs_materials, into: materials}]
   transform: {sql: ...}
 incremental:
-  partition_by: {fs_materials: lecture_no}   # source view → partition 列。'*' は全体（broadcast）
-  output: lecture_no                          # 出力の partition 列
+  partition_by: {fs_materials: lecture_no}   # source view → partition column. '*' means the whole (broadcast)
+  output: lecture_no                          # partition column of the output
 ```
-- derived view は決定的に計算し、書込み経路を持たない。
-- 読む view が incomplete なら、derived view も incomplete になる。
-- 次のものは拒否する: 未知の view、循環。sensitive な view を読む derived view は、自身も `safety.sensitive: true` でなければならない。
-- 読む view が read BLOCKED なら、derived view も BLOCKED になる。
-- view hash には、読む view の hash を含める。
+- A derived view is computed deterministically and has no write path.
+- If a view it reads is incomplete, the derived view is also incomplete.
+- The following are rejected: unknown views and cycles. A derived view that reads a sensitive view must itself have `safety.sensitive: true`.
+- If a view it reads is read-BLOCKED, the derived view is also BLOCKED.
+- The view hash includes the hashes of the views it reads.
 
 ---
 
-## 6. Adapter protocol とコード生成
+## 6. Adapter Protocol and Code Generation
 
 ```python
 class Adapter(Protocol):
     def describe(self) -> ViewSchema
     def read(self, ctx) -> Snapshot            # rows, complete, diagnostics, unmanaged, asserted_columns
-    def read_key(self, key, ctx) -> dict | None   # 不在 → None、読取失敗 → ReadFailure（None にしない）
-    def read_changes(self, cursor, ctx) -> Changes  # delta.method: changes の view のみ（§7.2）
+    def read_key(self, key, ctx) -> dict | None   # absent → None, read failure → ReadFailure (never None)
+    def read_changes(self, cursor, ctx) -> Changes  # only for views with delta.method: changes (§7.2)
     def apply(self, mutation, ctx, journal) -> ApplyResult   # APPLIED|ALREADY_APPLIED|CONFLICT|FAILED|UNKNOWN|PARTIAL
 ```
-`compile` は次の順に処理する: YAML → IR → 意味検証 → Jinja2 で決定的に Python を生成 → manifest と定義の hash を埋め込む（D12）。命令列は直線的なメソッドに展開する（`read_raw`、`write_<kind>`、stage ごとの `stage_<kind>__<name>`、`enter_…`、`post_…`、`comp_…`、`batch_update`）。driver runtime は汎用である。定義が変われば生成物は stale になり、読み込みを拒否する。生成物の raw table の型は manifest と driver から導出する（D23）。
+`compile` proceeds in this order: YAML → IR → semantic validation → deterministic Python generation with Jinja2 → embedding of the manifest and definition hashes (D12). Instruction sequences are expanded into straight-line methods (`read_raw`, `write_<kind>`, per-stage `stage_<kind>__<name>`, `enter_…`, `post_…`, `comp_…`, `batch_update`). The driver runtime is generic. When a definition changes, the generated code becomes stale and loading it is refused. The types of the generated code's raw tables are derived from the manifest and the driver (D23).
 
 ---
 
-## 7. 差分取得・Incremental View Maintenance・Update Propagation
+## 7. Delta Capture, Incremental View Maintenance, and Update Propagation
 
-### 7.1 用語
-- base view R: 外部システムから読む view。
-- derived view V = Q(R1..Rn): SQL で定義した view。
-- flow の目標 D = M(S1..Sm): mapping SQL。D も derived view の一種として扱う。
-- target T: 書込み先の view。
-- B: キーごとの最後に検証した同期結果（baseline）。
-- P: キーごとの伝播済みの D（`flow_inputs`）。
-- 差分 ΔX = (X⁺, X⁻): キー単位の挿入と削除。更新は削除と挿入の組で表す。
-- materialization: 各 view の最新内容を local state に保持したもの（`view_state`）。完全な状態だけを保存する。
+### 7.1 Terminology
+- Base view R: a view read from an external system.
+- Derived view V = Q(R1..Rn): a view defined in SQL.
+- Flow's desired state D = M(S1..Sm): the mapping SQL. D is also treated as a kind of derived view.
+- Target T: the view being written to.
+- B: the last verified synchronization result per key (baseline).
+- P: the propagated D per key (`flow_inputs`).
+- Delta ΔX = (X⁺, X⁻): per-key insertions and deletions. An update is represented as a pair of a deletion and an insertion.
+- Materialization: the latest contents of each view held in local state (`view_state`). Only complete states are stored.
 
-### 7.2 base view の差分取得（宣言的）
+### 7.2 Delta capture for base views (declarative)
 ```yaml
 read:
   delta:
     method: snapshot | stat | changes | notify
-    # stat:    filesystem。(size, mtime) が変わらないファイルは、前回の hash を再利用する（再ハッシュもダウンロードもしない）
-    # changes: driver の read_changes(cursor) を使う（API の差分取得や変更ログ）。cursor は local state に置く
-    # notify:  OS の変更通知を常駐 watcher が journal に記録する（将来）。使えなければ stat に fallback する
+    # stat:    filesystem. For files whose (size, mtime) is unchanged, the previous hash is reused (no rehashing and no download)
+    # changes: uses the driver's read_changes(cursor) (API delta retrieval or change logs). The cursor is kept in local state
+    # notify:  a resident watcher records OS change notifications in the journal (future). Falls back to stat if unavailable
 ```
-| method | 得るもの | 費用 | 健全性の前提 |
+| method | what it obtains | cost | soundness assumption |
 |---|---|---|---|
-| snapshot（既定） | 全件を読み、materialization との差 → ΔR | 外部の全件読取 | 全件読取が complete であること |
-| stat | 一覧と stat。変更・追加されたファイルだけ hash を計算 | 一覧と stat。変化分の hash | 内容が変わったら (size, mtime) も変わる。`refresh --full` で全 hash を取り直せる |
-| changes | 外部システムが返す変更（upsert と削除）と新しい cursor | 変化分だけ | 変更ログが完全であること。cursor が無効なら snapshot に fallback し、ΔR は materialization との差にする |
-| notify | 変更されたパスの集合 → その stat と hash | 変化分だけ | watcher が常に動いていること。取りこぼしの可能性があれば stat に fallback |
+| snapshot (default) | reads all rows; difference from the materialization → ΔR | full read of the external system | the full read is complete |
+| stat | listing and stat; hashes computed only for changed or added files | listing and stat; hashes of the changed part | if the content changes, (size, mtime) also changes. `refresh --full` recomputes all hashes |
+| changes | the changes returned by the external system (upserts and deletions) and a new cursor | only the changed part | the change log is complete. If the cursor is invalid, fall back to snapshot and take ΔR as the difference from the materialization |
+| notify | set of changed paths → their stat and hash | only the changed part | the watcher is always running. If anything may have been missed, fall back to stat |
 
-どの方法でも、後段の view の計算は差分（ΔR）で行う。差分取得の機能がない外部システム（Web UI）では snapshot を使う。
+Whichever method is used, downstream views are computed from the delta (ΔR). For external systems without delta-retrieval capability (Web UIs), snapshot is used.
 
-### 7.3 derived view の差分計算
-derived view の transform は任意の SQLite SQL なので、一般の代数的な差分規則は自動導出しない。代わりに、**partition 局所性**を宣言させる。
+### 7.3 Delta computation for derived views
+Because the transform of a derived view is arbitrary SQLite SQL, general algebraic delta rules are not derived automatically. Instead, the definition declares **partition locality**.
 
-**定義.** Q が partition 列 p について局所的であるとは、Q の出力のうち p = v の行が、各入力の p = v の行だけで決まること。すなわち Q(R) = ⋃_v Q(σ_{p=v} R) が成り立つことをいう。
+**Definition.** Q is local with respect to a partition column p if the rows of Q's output with p = v are determined only by the rows with p = v of each input. That is, Q(R) = ⋃_v Q(σ_{p=v} R) holds.
 
-**規則.** 影響を受ける partition を A = π_p(R⁺ ∪ R⁻) とする。Q_new|A = Q(σ_{p∈A} R_new) を計算し、materialization の A の部分をこれで置き換える。ΔV は、旧 V|A と新 V|A の差である。これは次の演算で成り立つ。
+**Rule.** Let the affected partitions be A = π_p(R⁺ ∪ R⁻). Compute Q_new|A = Q(σ_{p∈A} R_new) and replace the A portion of the materialization with it. ΔV is the difference between the old V|A and the new V|A. This holds for the following operations.
 
-| 演算 | 条件 | ΔV |
+| operation | condition | ΔV |
 |---|---|---|
-| 選択 σ_c | 任意の c（param を含んでもよい。param の変更は §7.4） | 行局所なので A は変化した行のキー |
-| 射影 π | 出力が p を保持する | 同上 |
-| 結合 R ⋈ S | 等結合で、R.p = S.p が同じ partition 列（co-partitioned） | ΔR ⋈ S ∪ R' ⋈ ΔS を A ごとに再計算して得る |
-| 集約 γ_{p, …} | group by が p を含む（グループ内最新、window の partition も同じ） | 影響グループだけを再集約 |
-| broadcast な入力 | `partition_by: {T: '*'}`（例: 配点表） | T が変化したら全 partition（＝全再計算） |
-| 非局所（全体集約、p 以外の結合） | `incremental` を宣言しない | 入力に差分があるときだけ全再計算し、materialization との差を ΔV とする |
+| selection σ_c | any c (may contain params; for param changes see §7.4) | row-local, so A is the keys of the changed rows |
+| projection π | the output keeps p | same as above |
+| join R ⋈ S | equi-join where R.p = S.p is the same partition column (co-partitioned) | obtained by recomputing ΔR ⋈ S ∪ R' ⋈ ΔS per A |
+| aggregation γ_{p, …} | group by contains p (latest within group; window partitions are also the same) | re-aggregate only the affected groups |
+| broadcast input | `partition_by: {T: '*'}` (e.g. a points table) | if T changes, all partitions (= full recomputation) |
+| non-local (global aggregation, joins on columns other than p) | do not declare `incremental` | full recomputation only when an input has a delta; ΔV is the difference from the materialization |
 
-- 入力に差分がなければ、どの view も再計算しない。
-- 増分再計算では、partition 入力は A の行だけを、broadcast 入力（`'*'`）は全行を与える。
-- **差分の所有**: 各 materialization は version（行が変わったときだけ増える）を持ち、consumer（derived view と flow の mapping）は計算に使った入力の version を記録する。入力の version が記録と違えば（入力だけが単独で refresh された、別の consumer が先に保守した、consumer の計算が入力の保存後に失敗した）、その差分はこの consumer には不明なので全再計算する。差分が他の処理に消費されて失われることはない。
-- 局所性は**宣言**であり、SQL から導出しない（宣言違反は実行時検査で検出する）。SQL からの自動導出は §7.3a（Phase 2）。
-- 実行時に検査する: 再計算で得た出力の partition 値が A に含まれなければ、局所性の宣言違反として停止する。
-- 正しさの基準: 任意の変更列のあとで、増分保守の結果と全再計算の結果が一致すること。`dejima ivm-check --view V` で確認でき、テストのオラクルにもする。
-- completeness check も同じ partition に制限して評価する。materialization は complete な状態だけを保持する。
+- If there is no input delta, no view is recomputed.
+- In incremental recomputation, partitioned inputs are given only the rows in A, and broadcast inputs (`'*'`) are given all rows.
+- **Ownership of deltas**: each materialization has a version (incremented only when rows change), and each consumer (derived views and flow mappings) records the versions of the inputs used in its computation. If an input's version differs from the recorded one (the input alone was refreshed, another consumer maintained it first, or the consumer's computation failed after the input was saved), that delta is unknown to this consumer, so it performs a full recomputation. Deltas are never lost by being consumed by other processing.
+- Locality is a **declaration** and is not derived from the SQL (violations of the declaration are detected by run-time checks). Automatic derivation from SQL is §7.3a (Phase 2).
+- Checked at run time: if a partition value of the recomputed output is not contained in A, execution stops as a violation of the locality declaration.
+- Correctness criterion: after any sequence of changes, the result of incremental maintenance equals the result of full recomputation. This can be checked with `dejima ivm-check --view V` and also serves as the test oracle.
+- Completeness checks are also evaluated restricted to the same partitions. The materialization holds only complete states.
 
-### 7.3a 代数的 IVM（Phase 2: SQL から差分規則を自動導出）
-§7.3 の partition 方式は宣言（`incremental.partition_by`）に依存する。Phase 2 では、view の SQL 定義そのものから関係代数の演算子木を構成し、演算子ごとの差分規則で ΔV を計算する。**利用者は partition key を宣言しない**。`incremental` 宣言は残すが、partition 方式（比較対象・fallback）のためだけに使う。
+### 7.3a Algebraic IVM (Phase 2: automatic derivation of delta rules from SQL)
+The partition approach of §7.3 depends on a declaration (`incremental.partition_by`). In Phase 2, a relational-algebra operator tree is constructed from the view's SQL definition itself, and ΔV is computed with per-operator delta rules. **Users do not declare partition keys.** The `incremental` declaration remains, but is used only for the partition approach (as a comparison baseline and fallback).
 
-**実行方式は view 定義から分離する。** 実行時の選択 `--ivm algebraic | partition | full`（既定 algebraic）で決め、view 定義には書かない。algebraic で扱えない SQL は**検出して理由を記録し**、partition（宣言があれば）または full に fallback する。黙って誤った差分を出すことはしない。
+**The execution strategy is separated from the view definition.** It is chosen at run time with `--ivm algebraic | partition | full` (default algebraic) and is not written in the view definition. SQL that the algebraic approach cannot handle is **detected and the reason recorded**, and it falls back to partition (if declared) or full. It never silently produces an incorrect delta.
 
-#### (1) 差分の表現: 符号付き多重集合（Z-relation）
-- 関係は「行 → 重複度 m ∈ ℤ」で表す。SQL の bag 意味論（重複行あり）をそのまま扱う。
-- ΔR も同じ形で、insert は m=+1、delete は m=−1、update は「旧行 −1 ＋ 新行 +1」。重複行は m≥2、一部の削除は m を減らす。
-- 状態 R と差分 ΔR の和 R ⊎ ΔR は行ごとに m を足し、m=0 の行を消す（consolidate）。状態の m は常に正（負になれば不整合として停止）。
-- base view の ΔR は materialization の差（キー単位の旧行・新行）から作る。derived view の ΔV はそのまま下流 view の入力差分になる（**view の連鎖では差分だけを順に伝播する**）。
+#### (1) Representation of deltas: signed multisets (Z-relations)
+- A relation is represented as "row → multiplicity m ∈ ℤ". SQL bag semantics (with duplicate rows) is handled as is.
+- ΔR has the same form: an insert is m=+1, a delete is m=−1, and an update is "old row −1 + new row +1". Duplicate rows have m≥2, and a partial deletion decreases m.
+- The sum R ⊎ ΔR of a state R and a delta ΔR adds m per row and removes rows with m=0 (consolidate). The m of a state is always positive (if it becomes negative, execution stops as an inconsistency).
+- The ΔR of a base view is built from the difference of the materialization (per-key old rows and new rows). The ΔV of a derived view directly becomes the input delta of downstream views (**in a chain of views, only deltas are propagated in order**).
 
-#### (2) SQL → 関係代数
-対応する SQL（SQLite 方言の部分集合）を独自の構文解析器で演算子木に変換する。
+#### (2) SQL → relational algebra
+The supported SQL (a subset of the SQLite dialect) is converted into an operator tree by a custom parser.
 
-| SQL | 演算子 |
+| SQL | operator |
 |---|---|
-| `FROM t`, 別名, 派生表 `(SELECT …) x`, `WITH` | Scan（入力表）、部分木（CTE は参照ごとに展開） |
+| `FROM t`, aliases, derived tables `(SELECT …) x`, `WITH` | Scan (input table), subtree (a CTE is expanded at each reference) |
 | `WHERE c` / `HAVING c` | Select σ_c |
-| `SELECT e AS a, …`（集約なし） | Project π（bag。`DISTINCT` は Distinct δ） |
-| `JOIN … ON c` / `,`（cross）/ `LEFT JOIN … ON c` | Join ⋈_c / LeftJoin ⟕_c |
-| `GROUP BY g` ＋ 集約関数（COUNT, SUM, MIN, MAX, AVG, `COUNT(DISTINCT)`, 登録集約 dsum/dmax/dmin） | Aggregate γ_{g; aggs}（集約なしの全体集約も可） |
+| `SELECT e AS a, …` (no aggregation) | Project π (bag; `DISTINCT` is Distinct δ) |
+| `JOIN … ON c` / `,` (cross) / `LEFT JOIN … ON c` | Join ⋈_c / LeftJoin ⟕_c |
+| `GROUP BY g` + aggregate functions (COUNT, SUM, MIN, MAX, AVG, `COUNT(DISTINCT)`, registered aggregates dsum/dmax/dmin) | Aggregate γ_{g; aggs} (global aggregation without grouping is also allowed) |
 | `UNION ALL` | Union ⊎ |
-| 相関のないスカラー副問合せ `(SELECT …)` | 1 行関係との LeftJoin（`ON 1`）で列に置換（2 行以上は実行時に停止） |
-| 等値で相関するスカラー集約副問合せ（例: `(SELECT max(x) FROM f g WHERE g.k = f.k)`） | 非相関化: γ_{k; agg}(…) との LeftJoin ⟕_{k}（COUNT は COALESCE(…,0)。COUNT bug 対策） |
+| uncorrelated scalar subquery `(SELECT …)` | replaced by a column via a LeftJoin with a one-row relation (`ON 1`) (stops at run time if 2 or more rows) |
+| scalar aggregate subquery correlated by equality (e.g. `(SELECT max(x) FROM f g WHERE g.k = f.k)`) | decorrelation: LeftJoin ⟕_{k} with γ_{k; agg}(…) (COUNT becomes COALESCE(…,0), to avoid the COUNT bug) |
 
-列名は解決時に一意な平坦名（`"別名.列"`）へ書き換える。式（CASE、関数、演算、CAST、IS NULL、IN（リスト）、LIKE、BETWEEN など）は演算子の内部で SQLite がそのまま評価するので、全再計算と同じ関数・同じ NULL 意味論になる。
+Column names are rewritten during resolution into unique flat names (`"alias.column"`). Expressions (CASE, functions, arithmetic, CAST, IS NULL, IN (list), LIKE, BETWEEN, etc.) are evaluated by SQLite as is inside the operators, so they have the same functions and the same NULL semantics as full recomputation.
 
-**未対応として検出するもの**（`Unsupported`。fallback の理由として記録）: ORDER BY＋LIMIT/OFFSET、window 関数・FILTER、UNION/INTERSECT/EXCEPT（ALL 以外）、RIGHT/FULL OUTER JOIN、USING/NATURAL、等値でない相関や集約でない相関副問合せ、EXISTS/IN（副問合せ）、再帰 CTE・CTE の列リスト、非決定的関数（random 等）・日時関数、group_concat、REGEXP/MATCH/COLLATE、許可リストにない関数、GROUP BY でない裸の列（SQLite は任意の行の値を返すため決定的でない）、別名のない出力式（列名が SQLite の実装依存）、集約ブロックの選択リスト・HAVING 中のスカラー副問合せ、曖昧・未知の列。ORDER BY のみ（LIMIT なし）は結果に影響しないので無視する。
+**Detected as unsupported** (`Unsupported`; recorded as the reason for fallback): ORDER BY + LIMIT/OFFSET, window functions and FILTER, UNION/INTERSECT/EXCEPT (other than ALL), RIGHT/FULL OUTER JOIN, USING/NATURAL, correlated subqueries that are non-equality or non-aggregate, EXISTS/IN (subquery), recursive CTEs and CTE column lists, non-deterministic functions (random, etc.) and date/time functions, group_concat, REGEXP/MATCH/COLLATE, functions not on the allow list, bare columns not in GROUP BY (SQLite returns the value of an arbitrary row, so it is not deterministic), output expressions without aliases (column names depend on the SQLite implementation), scalar subqueries in the select list or HAVING of an aggregate block, and ambiguous or unknown columns. ORDER BY alone (without LIMIT) does not affect the result and is ignored.
 
-#### (3) 差分規則（R_o: 旧状態、R_n = R_o ⊎ ΔR: 新状態）
-| 演算子 | ΔV |
+#### (3) Delta rules (R_o: old state, R_n = R_o ⊎ ΔR: new state)
+| operator | ΔV |
 |---|---|
-| σ_c(R) | σ_c(ΔR)（重複度を保つ） |
-| π_e(R) | π_e(ΔR) を consolidate |
+| σ_c(R) | σ_c(ΔR) (multiplicities preserved) |
+| π_e(R) | π_e(ΔR), consolidated |
 | R ⊎ S | ΔR ⊎ ΔS |
-| R ⋈_c S（cross を含む） | ΔR ⋈_c S_o ⊎ R_n ⋈_c ΔS（重複度は積。双線形） |
-| R ⟕_c S | 影響を受ける左行 A = 行(ΔR) ∪ {r ∈ R_o ∪ R_n : ∃s ∈ ΔS, c(r,s)}。ΔV = (R_n\|A ⟕_c S_n) ⊖ (R_o\|A ⟕_c S_o)。A 以外の左行の寄与は新旧で等しい |
-| γ_{g;aggs}(R) | 影響グループ K = π_g(ΔR)。ΔV = γ(R_n ⋉_g K) ⊖ (V_o ⋉_g K)。旧側は保持している γ の出力 V_o から取る（再集約しない）。NULL のグループも `IS` で一致させる。全体集約は ΔR ≠ ∅ のとき 1 グループを再集約（空入力でも 1 行: COUNT=0 など） |
-| δ(R) | ΔR の行ごとに旧重複度 m_o と新重複度 m_n を見て、0→正 なら +1、正→0 なら −1 |
+| R ⋈_c S (including cross) | ΔR ⋈_c S_o ⊎ R_n ⋈_c ΔS (multiplicities multiply; bilinear) |
+| R ⟕_c S | affected left rows A = rows(ΔR) ∪ {r ∈ R_o ∪ R_n : ∃s ∈ ΔS, c(r,s)}. ΔV = (R_n\|A ⟕_c S_n) ⊖ (R_o\|A ⟕_c S_o). The contributions of left rows outside A are equal in old and new |
+| γ_{g;aggs}(R) | affected groups K = π_g(ΔR). ΔV = γ(R_n ⋉_g K) ⊖ (V_o ⋉_g K). The old side is taken from the retained γ output V_o (not re-aggregated). NULL groups are also matched with `IS`. Global aggregation re-aggregates the single group when ΔR ≠ ∅ (one row even for empty input: COUNT=0, etc.) |
+| δ(R) | for each row of ΔR, look at the old multiplicity m_o and the new multiplicity m_n: +1 if 0→positive, −1 if positive→0 |
 
-- 集約は代数的（COUNT/SUM の加減）ではなく「影響グループの再集約」で計算する。MIN/MAX/COUNT DISTINCT/登録集約にも同じ規則が使え、正しさが簡単に保証できる（性能最適化は後回し）。
-- 各演算子の出力状態（Z-set）を view ごとにローカル store（`ivm_state` 表）に保持する（機微 view の状態も共有フォルダに置かない）。**materialization の行・version・入力 version と同じトランザクションで保存する**（途中で落ちても状態と行がずれない）。
-- 状態は view の状態 hash・入力の version・代数の版（`ALG_VERSION`）に対応づける。ずれたとき、状態がないとき（他の方式で保守されていた、初回）は、**空からの差分ではなく全演算子を下から評価し直して状態を作る**（build。結果は materialization との差として下流へ流す）。
-- 状態の不整合（重複度が負、消すべき行が materialization にない＝`StateError`）は build し直す。スカラー副問合せが 2 行以上を返したとき（`NeedFull`）はその回だけ fallback（全再計算と同じく SQLite の結果に任せる）。エラーメッセージに行の値は含めない。
-- 行の型: 入力表は全再計算と同じ列型（SQLite の型 affinity）で作り、中間結果では「列をそのまま参照する式」だけが affinity を引き継ぐ。
+- Aggregation is computed not algebraically (adding/subtracting COUNT/SUM) but by "re-aggregating the affected groups". The same rule works for MIN/MAX/COUNT DISTINCT/registered aggregates, and correctness is easy to guarantee (performance optimization is deferred).
+- The output state (Z-set) of each operator is kept per view in the local store (the `ivm_state` table) (the states of sensitive views are also never placed in shared folders). **It is saved in the same transaction as the materialization's rows, version, and input versions** (so the state and the rows do not diverge even if the process crashes midway).
+- The state is associated with the view's state hash, the input versions, and the algebra version (`ALG_VERSION`). When they diverge, or when there is no state (it was maintained by another strategy, or this is the first run), **the state is built by re-evaluating all operators bottom-up, not by a delta from empty** (build; the result is passed downstream as the difference from the materialization).
+- State inconsistencies (negative multiplicity, a row to be deleted that is not in the materialization = `StateError`) trigger a rebuild. When a scalar subquery returns 2 or more rows (`NeedFull`), only that run falls back (leaving it to SQLite's result, as in full recomputation). Error messages do not include row values.
+- Row types: input tables are created with the same column types (SQLite type affinity) as in full recomputation, and in intermediate results only "expressions that reference a column directly" inherit affinity.
 
-#### (4) view・flow・completeness への適用
-- derived view の transform、flow の mapping と holds、derived view の completeness check（結果が空であるべき問合せ）を、同じ機構で保守する。
-- ΔV を出力の型に変換し（全再計算と同じ coerce）、主キーで materialization に適用する。−行は一致する旧行を消し、＋行を追加する（重複キーは停止）。
-- **正しさの基準**: 任意の変更列（insert/delete/update、重複行を含む）のあとで、代数的 IVM の結果が元の SQL を SQLite で全再計算した結果と一致すること（`ivm-check` とテストのオラクル）。
-- 実装: `sqlalg.py`（構文解析・演算子木・非相関化）、`zset.py`（Z-set・演算子の全評価と差分規則。各演算子の式は SQLite の一時表上で評価）、`ivm.py`（方式の選択・fallback・保存）。refresh の stats に `ivm`, `delta_in`（入力差分の行数）, `delta_out`, fallback 時は `algebraic_fallback`（理由）を記録する。
+#### (4) Application to views, flows, and completeness
+- The transforms of derived views, the mappings and holds of flows, and the completeness checks of derived views (queries whose result should be empty) are maintained by the same mechanism.
+- ΔV is converted to the output types (the same coercion as in full recomputation) and applied to the materialization by primary key. A − row removes the matching old row, and a + row is added (duplicate keys stop execution).
+- **Correctness criterion**: after any sequence of changes (insert/delete/update, including duplicate rows), the result of algebraic IVM equals the result of fully recomputing the original SQL with SQLite (the oracle for `ivm-check` and tests).
+- Implementation: `sqlalg.py` (parsing, operator trees, decorrelation), `zset.py` (Z-sets, full evaluation and delta rules of operators; each operator's expressions are evaluated on SQLite temporary tables), `ivm.py` (strategy selection, fallback, persistence). The refresh stats record `ivm`, `delta_in` (number of rows in the input delta), `delta_out`, and on fallback `algebraic_fallback` (the reason).
 
-### 7.4 定義と param の変更
-view の状態は (view hash, その view が参照する param の値) に対応づける。どちらかが変われば、その view は全再計算する。そのうえで materialization との差を ΔV として下流へ流す。例: `LECTURE_UP_TO` を 8 から 9 にすると、published_materials は全再計算になり、ΔV は第 9 回の 1 行になる。
+### 7.4 Changes to definitions and params
+A view's state is associated with (view hash, values of the params that the view references). If either changes, the view is fully recomputed. The difference from the materialization is then passed downstream as ΔV. Example: changing `LECTURE_UP_TO` from 8 to 9 causes a full recomputation of published_materials, and ΔV is the single row for lecture 9.
 
-### 7.5 flow の伝播（propagation: delta）
-1. sources を再帰的に増分保守し、ΔS を得る。
-2. mapping を derived view として増分保守し、ΔD と materialized D を得る（`incremental` がなければ、入力に差分があるときに全再計算）。
-3. pending ← pending ∪ keys(ΔD)。pending のうち D[k] = P[k] になったキーは除く。pending は永続化する。保留、競合、UNKNOWN で終わったキーは pending に残す（消費しない）。
-4. pending が空なら NOOP とし、**target を読まない**。
-5. pending があれば T を読み、pending のキーだけを判定表（§8）にかける。
-6. P の確定（キー単位）は、書込みが検証されたとき（APPLIED、ALREADY_APPLIED、resolve）か、plan 時に D = T を観測したときに行う。削除は書かず、1 回だけ報告する。
+### 7.5 Flow propagation (propagation: delta)
+1. Recursively maintain the sources incrementally and obtain ΔS.
+2. Maintain the mapping incrementally as a derived view and obtain ΔD and the materialized D (without `incremental`, fully recompute when an input has a delta).
+3. pending ← pending ∪ keys(ΔD). Remove from pending the keys for which D[k] = P[k] now holds. pending is persisted. Keys that ended in hold, conflict, or UNKNOWN remain in pending (they are not consumed).
+4. If pending is empty, the result is NOOP and **the target is not read**.
+5. If pending is non-empty, read T and run only the pending keys through the decision table (§8).
+6. P is committed (per key) when a write is verified (APPLIED, ALREADY_APPLIED, resolve) or when D = T is observed at plan time. Deletions are not written and are reported only once.
 
-`propagation: full`（既定）は従来の外部 delta propagation である。complete な snapshot から D を全計算し、T との差を書く。
+`propagation: full` (the default) is the traditional external delta propagation. D is fully computed from a complete snapshot, and the difference from T is written.
 
-### 7.6 Verified Initialization（`init-delta`）
-既存の target に対して、伝播済みの状態を初期化する。**未検証のデータを伝播済みとして扱わない。**
-1. D（materialized）と T を読む。identity target では、claim が一意に一致する未管理 item を binding する（local state のみ）。
-2. キーごとに判定する。
-   - `match`: 観測可能な managed 列がすべて一致する。
-   - `mismatch`: 一致しない列がある。
-   - `missing`: target に行がない。
-   - `ambiguous`: claim の候補が複数ある。
-3. `match` のキーだけを P と B に記録する。観測できない列（recorded/asserted、例: sha256）が含まれる場合は、`--accept-unobservable` を付けたときだけ記録する。その列は provenance=asserted として扱い、検証済みとは呼ばない。
-4. それ以外のキーは記録しない。次の plan では pending として判定表にかかる（例: initial_adoption conflict、insert）。
-5. 報告: キーごとの判定と、一致しない列名を示す。sensitive な flow では件数だけを示す。
+### 7.6 Verified Initialization (`init-delta`)
+Initializes the propagated state for an existing target. **Unverified data is never treated as propagated.**
+1. Read D (materialized) and T. For identity targets, bind unmanaged items whose claim matches uniquely (local state only).
+2. Classify each key.
+   - `match`: all observable managed columns match.
+   - `mismatch`: some column does not match.
+   - `missing`: the target has no row.
+   - `ambiguous`: there are multiple claim candidates.
+3. Record only the `match` keys in P and B. If unobservable columns (recorded/asserted, e.g. sha256) are involved, record them only when `--accept-unobservable` is given. Those columns are treated as provenance=asserted and are not called verified.
+4. Other keys are not recorded. In the next plan they go through the decision table as pending (e.g. initial_adoption conflict, insert).
+5. Report: the classification of each key and the names of the mismatching columns. For sensitive flows, only counts are shown.
 
 ---
 
-## 8. 判定表（キー単位、managed 列のみ）
+## 8. Decision Table (per key, managed columns only)
 
-| 条件 | 結果 |
+| condition | result |
 |---|---|
-| D = T | noop（plan 時に baseline を確立または更新。D24） |
-| D ≠ T, T = B | update（source の変更） |
-| D = B, T ≠ B | target 側の手動変更 → `on_target_change`: keep / stop / overwrite |
+| D = T | noop (establish or update the baseline at plan time; D24) |
+| D ≠ T, T = B | update (change in the source) |
+| D = B, T ≠ B | manual change on the target side → `on_target_change`: keep / stop / overwrite |
 | D ≠ B, T ≠ B, D ≠ T | conflict: concurrent |
-| baseline なし、T の managed 列がすべて NULL | update（fill_empty、D15） |
-| baseline なし、T に値がある、D ≠ T | conflict: initial_adoption（`--adopt` で update） |
-| D あり、T なし、同じ claim の未管理 item がある | conflict: unmanaged_duplicate（adopt なら binding して update） |
-| D あり、T なし、B なし | insert（policy が許すとき） |
-| D あり、T なし、B あり | conflict: target_missing（自動で作り直さない） |
-| D なし、T あり | hold または unmanaged（削除しない） |
-| 同じキーに未完了の操作（PARTIAL / UNKNOWN）がある | conflict: unfinished_operation（再開・補償・resolve が先） |
-| guard 不成立 / pattern の範囲外 | hold（D16、D33） |
+| no baseline, all managed columns of T are NULL | update (fill_empty, D15) |
+| no baseline, T has values, D ≠ T | conflict: initial_adoption (update with `--adopt`) |
+| D present, T absent, an unmanaged item with the same claim exists | conflict: unmanaged_duplicate (with adopt: bind and update) |
+| D present, T absent, B absent | insert (when the policy allows it) |
+| D present, T absent, B present | conflict: target_missing (not recreated automatically) |
+| D absent, T present | hold or unmanaged (not deleted) |
+| the same key has an unfinished operation (PARTIAL / UNKNOWN) | conflict: unfinished_operation (resume, compensate, or resolve first) |
+| guard not satisfied / value outside pattern | hold (D16, D33) |
 
-計画の停止条件: snapshot が incomplete、キーの重複、scope の不一致、BLOCKED、認証切れ、UI 構造の変化（ReadFailure）。
+Conditions that stop planning: incomplete snapshot, duplicate keys, scope mismatch, BLOCKED, expired authentication, change in UI structure (ReadFailure).
 
 ---
 
-## 9. 実行・回復・補償（Compensation and Recovery）
+## 9. Execution, Recovery, and Compensation
 
-### 9.1 operation journal
-`operations(op_id, plan_id, key, before, after, status, attempts, native_id)`。op_id = H(flow, scope, key, desired hash, baseline revision, plan_id) であり、同じ plan を再開しても変わらない（D7）。処理順は次のとおり: intent を commit → precondition read → apply → readback → binding、baseline、P を commit。最初の失敗で run を止める。応答を失って結果が分からない場合は UNKNOWN にし、自動では再試行しない（`resolve` で観測に基づき決着させる。D27）。同じ PC での並行 apply は file lock で禁止する。
+### 9.1 Operation journal
+`operations(op_id, plan_id, key, before, after, status, attempts, native_id)`. op_id = H(flow, scope, key, desired hash, baseline revision, plan_id), and it does not change when the same plan is resumed (D7). The processing order is: commit the intent → precondition read → apply → readback → commit binding, baseline, and P. The run stops at the first failure. If the response is lost and the outcome is unknown, the op becomes UNKNOWN and is not retried automatically (it is settled based on observation with `resolve`; D27). Concurrent applies on the same PC are prohibited by a file lock.
 
-### 9.2 多段階の書込み（stages）
-Web UI での 1 つの論理的な INSERT/UPDATE は、副作用のある複数の操作からなる（例: CLE では「ドキュメント」を押した時点で空の Document が作られる）。これを stage の列として宣言する。
+### 9.2 Multi-stage writes (stages)
+A single logical INSERT/UPDATE in a Web UI consists of multiple operations with side effects (e.g. in CLE, an empty Document is created as soon as `ドキュメント` (Document) is pressed). This is declared as a sequence of stages.
 ```yaml
 write:
   insert:
     stages:
       - name: create
-        creates: true          # この stage で target の item が作られる（native id の捕捉対象）
-        pre:  [...]            # precondition（副作用なしの assertion）。不成立なら FAILED（副作用なし）
+        creates: true          # the target item is created in this stage (subject to native id capture)
+        pre:  [...]            # precondition (side-effect-free assertion). If not satisfied, FAILED (no side effects)
         steps: [...]
-        capture: {document_id: {from: url, pattern: '/document/(_\d+_\d+)'}}   # 任意
-        post: [...]            # postcondition（副作用なしの assertion）
-        compensate: [...]      # この stage の効果を取り消す手順（承認付きでのみ実行）
+        capture: {document_id: {from: url, pattern: '/document/(_\d+_\d+)'}}   # optional
+        post: [...]            # postcondition (side-effect-free assertion)
+        compensate: [...]      # steps that undo this stage's effects (executed only with approval)
       - name: content
-        enter: [...]           # 再開時にこの stage の開始地点へ戻る手順（cap.* を使える）
+        enter: [...]           # steps that return to this stage's starting point on resume (may use cap.*)
         steps: [...]
         post: [...]
-        retry: safe | never    # 中断された stage を再実行してよいか（冪等性の宣言）
+        retry: safe | never    # whether an interrupted stage may be re-executed (idempotency declaration)
     verify: readback
 ```
-- **stage journal** `op_stages(op_id, idx, name, status, captured, message)`。status は STARTED、DONE、FAILED、UNKNOWN、COMPENSATED。各 stage の開始前と終了後、および値を捕捉した直後に永続化する。
-- **native id の捕捉**: `capture` があればその値を使う。`creates: true` の stage のあとで失敗したときは、op 開始前の native id の集合と比べて、新しく現れた未束縛の item がちょうど 1 つならそれを捕捉する。0 個または複数なら UNKNOWN にする。捕捉したら、ただちに binding（verified=False）を記録する。こうして、再 plan で同じ item をもう一度作ることを防ぐ。
-- **結果**: すべての stage が DONE なら readback で検証して APPLIED にする。途中の stage で失敗したら PARTIAL にし、どの stage まで済んだか、何を捕捉したかを journal に残す。
+- **Stage journal** `op_stages(op_id, idx, name, status, captured, message)`. status is STARTED, DONE, FAILED, UNKNOWN, or COMPENSATED. It is persisted before each stage starts, after it ends, and immediately after a value is captured.
+- **Capturing the native id**: if there is a `capture`, its value is used. When a failure occurs after a `creates: true` stage, the set of native ids before the op started is compared with the current one; if exactly one new unbound item has appeared, it is captured. If there are zero or several, the op becomes UNKNOWN. Once captured, a binding (verified=False) is recorded immediately. This prevents creating the same item again on re-plan.
+- **Outcome**: if all stages are DONE, the op is verified by readback and becomes APPLIED. If an intermediate stage fails, it becomes PARTIAL, and the journal records how far the stages got and what was captured.
 
-### 9.3 再開（forward recovery）
-同じ plan を再 apply すると（承認は plan hash に結び付いたまま）、PARTIAL の op は最初の未完了 stage から再開する。
-1. 中断された stage（STARTED/UNKNOWN）に `post` があれば、まずそれを評価する。成立していれば DONE とみなす（journal ではなく **観測** で判断する）。
-2. 成立しない場合: `retry: safe` なら `enter` → `steps` で再実行する。`never` なら UNKNOWN のまま止め、operator の判断を待つ。
-3. 未着手の stage は `enter`（再開時のみ）→ `pre` → `steps` → `post` の順に実行する。
-4. 最後に readback で検証する。
+### 9.3 Resumption (forward recovery)
+When the same plan is re-applied (the approval remains bound to the plan hash), a PARTIAL op resumes from the first unfinished stage.
+1. If the interrupted stage (STARTED/UNKNOWN) has a `post`, evaluate it first. If it holds, the stage is regarded as DONE (decided by **observation**, not by the journal).
+2. If it does not hold: with `retry: safe`, re-execute via `enter` → `steps`. With `never`, stop with UNKNOWN and wait for the operator's decision.
+3. Stages not yet started are executed in the order `enter` (only on resume) → `pre` → `steps` → `post`.
+4. Finally, verify by readback.
 
-### 9.4 補償（compensation）
-`dejima compensate --op <op_id> --approve <op_id の先頭8文字>` で実行する。DONE（と、post が成立した UNKNOWN）の stage の `compensate` を逆順に実行し、op を COMPENSATED にする。捕捉した binding は外し、P は確定しない（次の plan で再び pending になる）。補償は自動では実行しない。補償の手順に削除などの破壊的操作が含まれる場合は、その locator を `forbidden` または `unresolved` にしておけば実行できない。そのときは手作業で対処する。
+### 9.4 Compensation
+Executed with `dejima compensate --op <op_id> --approve <first 8 characters of op_id>`. The `compensate` steps of the DONE stages (and of UNKNOWN stages whose post holds) are executed in reverse order, and the op becomes COMPENSATED. The captured binding is removed, and P is not committed (the key becomes pending again in the next plan). Compensation is never executed automatically. If the compensation steps include destructive operations such as deletion, marking that locator `forbidden` or `unresolved` makes them impossible to execute. In that case the situation is handled manually.
 
-### 9.5 一括更新（update_batch）
-1 画面で全行を編集して 1 回保存する UI（例: KOAN の成績入力）のための書込み形式である。
-- 承認された update の op を ≤ `max_rows` ごとの batch にまとめる。
-- 各 batch の処理順:
-  1. precondition: T を 1 回読み、各 op の before と guard を確認する。
-  2. `steps` を実行する。中の `for_each_op` が op ごとの入力手順になる。
-  3. 保存操作を 1 回行う。
-  4. readback: T を 1 回読み、各 op の after を確認する。
-  5. collateral check: plan に含まれない行が変わっていないことを確認する。
-- 保存前の失敗は FAILED（副作用なし）、保存中または保存後の不確定は batch 全体の UNKNOWN になる（`resolve` は op ごとに観測で決める）。
-- 一括保存の UI に行ごとの update を使うと、行数ぶん「画面を開く → 1 行入力 → 保存 → 確認画面」を繰り返すことになる。これは費用が大きいだけでなく、他の行の未保存の入力を巻き込む危険もある。
+### 9.5 Batch update (update_batch)
+A write form for UIs in which all rows are edited on one screen and saved once (e.g. KOAN's grade entry).
+- Approved update ops are grouped into batches of ≤ `max_rows`.
+- Processing order for each batch:
+  1. precondition: read T once and check each op's before value and guard.
+  2. Execute `steps`. The `for_each_op` inside them is the per-op input procedure.
+  3. Perform the save operation once.
+  4. readback: read T once and check each op's after value.
+  5. collateral check: confirm that rows not included in the plan have not changed.
+- A failure before saving is FAILED (no side effects); uncertainty during or after saving makes the whole batch UNKNOWN (`resolve` decides per op based on observation).
+- Using per-row updates for a batch-save UI would repeat "open the screen → enter one row → save → confirmation screen" once per row. This is not only costly but also risks dragging in unsaved input for other rows.
 
-### 9.6 二重更新の防止
-- 完了済みの op（APPLIED）は op_id で読み飛ばす（同じ plan を 2 回 apply しても書込みは 1 回）。
-- 未決着の op が書こうとしていた行がちょうど D であり、観測できる列がすべて一致するときは「反映済み」として決着させる（観測できない列はその op が運んだ値を asserted として記録）。保存の応答喪失は再送ではなく観測で決着する。
-- 未完了の op（PARTIAL/UNKNOWN）は、自動では再試行しない。新しい plan でも同じキーは `unfinished_operation` で止める。
-- creates stage の直後に binding を記録する。
-- identity insert の直前に、同じ claim の未管理 item がないか再検査する（D20）。
-- upload の直前にファイルを再ハッシュし、plan 時の値と照合する（D26）。
-
----
-
-## 10. 安全性と個人情報
-- **承認**: `apply --approve <plan hash の先頭8文字以上>` で承認する（D10）。plan には有効期限があり、設定が変わったり target が plan 後に変化したりした場合は拒否する。production_gate のある target は、flow の `production_enabled: true` も必要とする。
-- **成績**: 書込みは「一時保存」までに限る。確定、確定取消、学生の追加や削除の locator は `forbidden` にする。
-- **機微 view**（`safety.sensitive: true`。derived view には推移的に伝わる）:
-  - CLI はキーや値を表示せず、件数とエラー種別だけを表示する。詳細はローカルログ（`%LOCALAPPDATA%\dejima\logs`）に書く（D30）。
-  - completeness の診断には、行の値を含めない。
-  - 機微 view の取得と処理はローカルプログラムに限る。LLM（Claude Code）は機微 view の実データを含む実行も、その出力の閲覧も行わない。実行はユーザの端末で行い、共有するのは件数とエラー種別だけとする。
-- **認証情報**: OS の資格情報ストアにのみ置く（D35）。入力は対話プロンプトだけで受け付け、自動サインインは宣言された origin でだけ行う。
-- **実行状態**: Dropbox 等の共有フォルダに置かない（D21）。
-- **UI 調査**: 調査用スクリプトは構造だけを返す（ホワイトリスト方式。分類語彙と件数）。
-- **ブラウザのダイアログ**: click の locator に `dialog: {accept: <regex>, reject: <regex>}` を宣言したときだけ、メッセージが accept に一致し reject に一致しない dialog を受け入れる。それ以外の dialog はキャンセルし、click を失敗にする（メッセージは個人情報を含みうるので記録しない）。
-- **2026-12-07 の運用変更**: 成績側の plan/apply の実行はユーザから Claude Code に委任された。実行は同じローカルプログラムで行い、Claude が見るのは CLI の件数と、ローカルで集計した件数（理由別・成績帯別）だけ。
+### 9.6 Preventing double updates
+- Completed ops (APPLIED) are skipped by op_id (applying the same plan twice writes only once).
+- When the row that an unsettled op tried to write is exactly D and all observable columns match, the op is settled as "already applied" (for unobservable columns, the values carried by that op are recorded as asserted). A lost response to a save is settled by observation, not by resending.
+- Unfinished ops (PARTIAL/UNKNOWN) are not retried automatically. In a new plan, too, the same key stops with `unfinished_operation`.
+- The binding is recorded immediately after a creates stage.
+- Immediately before an identity insert, re-check that there is no unmanaged item with the same claim (D20).
+- Immediately before an upload, the file is rehashed and compared with the value at plan time (D26).
 
 ---
 
-## 11. 応用例 A: Filesystem → CLE 講義資料
+## 10. Safety and Personal Information
+- **Approval**: approve with `apply --approve <at least the first 8 characters of the plan hash>` (D10). A plan has an expiry time, and it is rejected if the configuration has changed or the target has changed after the plan. Targets with production_gate also require `production_enabled: true` in the flow.
+- **Grades**: writes are limited to temporary save (`一時保存`). The locators for finalization, cancelling finalization, and adding or removing students are made `forbidden`.
+- **Sensitive views** (`safety.sensitive: true`; propagates transitively to derived views):
+  - The CLI does not display keys or values; it displays only counts and error types. Details are written to the local log (`%LOCALAPPDATA%\dejima\logs`) (D30).
+  - Completeness diagnostics do not include row values.
+  - Retrieval and processing of sensitive views are limited to local programs. The LLM (Claude Code) neither performs executions involving the real data of sensitive views nor views their output. Execution takes place on the user's machine, and only counts and error types are shared.
+- **Credentials**: kept only in the OS credential store (D35). Input is accepted only through interactive prompts, and automatic sign-in is performed only on declared origins.
+- **Execution state**: not placed in shared folders such as Dropbox (D21).
+- **UI investigation**: investigation scripts return only structure (allow-list approach; classification vocabulary and counts).
+- **Browser dialogs**: only when a click locator declares `dialog: {accept: <regex>, reject: <regex>}` is a dialog accepted whose message matches accept and does not match reject. All other dialogs are cancelled and the click fails (the message is not recorded, since it may contain personal information).
+- **Operational change on 2026-12-07**: the user delegated execution of plan/apply on the grades side to Claude Code. Execution is performed by the same local program, and all Claude sees are the CLI counts and locally aggregated counts (by reason and by grade band).
 
-| 層 | 定義 | 内容 |
+---
+
+## 11. Application Example A: Filesystem → CLE Lecture Materials
+
+| layer | definition | content |
 |---|---|---|
-| base | `fs_materials` | 資料フォルダの PDF（全講義）。`lecture_no` は `regex_extract(name, LECTURE_FILE_REGEX)`。`delta.method: stat`、`online_only: hydrate` |
-| derived | `published_materials` | `lecture_no ≤ LECTURE_UP_TO` の講義ごとに最新の PDF。`incremental.partition_by: {fs_materials: lecture_no}` |
-| flow | `fs_to_cle` | タイトル「N 講義資料」、VISIBLE、filename、sha256（payload は file_path）。delta、insert/update を承認付きで許可 |
-| target | `cle_lecture_docs` | 講義 = Document 1 件。identity（external `lecture_no`、native `document_id`、claim `title`、recorded `sha256`） |
+| base | `fs_materials` | PDFs in the materials folder (all lectures). `lecture_no` is `regex_extract(name, LECTURE_FILE_REGEX)`. `delta.method: stat`, `online_only: hydrate` |
+| derived | `published_materials` | the latest PDF for each lecture with `lecture_no ≤ LECTURE_UP_TO`. `incremental.partition_by: {fs_materials: lecture_no}` |
+| flow | `fs_to_cle` | title `N 講義資料` (N lecture materials), VISIBLE, filename, sha256 (payload is file_path). delta; insert/update allowed with approval |
+| target | `cle_lecture_docs` | one Document per lecture. identity (external `lecture_no`, native `document_id`, claim `title`, recorded `sha256`) |
 
-- **insert**（実サイトで検証済みの手順）: 2 つの stage からなる。
-  - stage `create`（creates）: コンテンツ最上部の「+」→「作成」→「ドキュメント」。
-  - stage `content`: タイトル → PDF のアップロード → ファイルオプションの保存 → 「学生に表示」→ 保存。
-- **update**（内容変更、新しい版への置換。2026-12-07 実 UI で調査・実行済み）: 1 stage `replace`。Document を開く → 旧ファイル名のブロックが 1 個であることを確認 →「コンテンツを編集する」→ ブロックを削除 → 新 PDF をアップロード → ファイルオプション保存 → Document を保存。**保存まで何も確定しない**ので途中失敗は副作用なし（`retry: safe`）。公開設定には触れない（visibility は payload：新規作成時だけ指定し、更新では変えない）。readback で filename を照合し、sha256 は asserted。
-- **補償**（作成途中の Document の削除、実 UI 調査済み）: outline でその id の項目が **非表示（HIDDEN）でちょうど 1 個**あることを確認 → その id の項目メニュー → 削除 → 確認ダイアログ（「ドキュメントを削除しますか？」。Document 名を表示しない）→ 削除。id は作成時に URL から捕捉したもの。公開済みなら停止する。
-- **初期化の不一致**: baseline がなく D≠T のキーは、`on_target_change: overwrite`（source が正本）なら update（理由 `source_is_master`）、そうでなければ conflict。
-- **伝播の例**:
-  - `LECTURE_UP_TO` の増加 → insert 1 件。
-  - 同じ講義の新しい版を追加 → filename と sha256 が変化 → update 1 件。
-  - 同じファイル名で内容を変更 → sha256 が変化 → update 1 件（readback では観測できないので asserted）。
-  - 再実行 → NOOP（target を読まない）。
+- **insert** (procedure verified on the real site): consists of 2 stages.
+  - stage `create` (creates): `+` at the top of the content → `作成` (Create) → `ドキュメント` (Document).
+  - stage `content`: title → upload the PDF → save the file options → `学生に表示` (Visible to students) → save.
+- **update** (content change, replacement with a new version; investigated and executed on the real UI on 2026-12-07): 1 stage, `replace`. Open the Document → confirm that there is exactly one block with the old file name → `コンテンツを編集する` (Edit content) → delete the block → upload the new PDF → save the file options → save the Document. **Nothing is committed until the save**, so a failure midway has no side effects (`retry: safe`). The visibility setting is not touched (visibility is a payload: specified only on creation and not changed on update). readback checks the filename; sha256 is asserted.
+- **Compensation** (deleting a partially created Document; investigated on the real UI): confirm in the outline that there is **exactly one item with that id and it is hidden (HIDDEN)** → that id's item menu → delete → confirmation dialog (`ドキュメントを削除しますか？` (Delete the document?); the Document name is not shown) → delete. The id is the one captured from the URL at creation time. If the Document is already published, execution stops.
+- **Initialization mismatch**: a key with no baseline and D≠T becomes an update (reason `source_is_master`) if `on_target_change: overwrite` (the source is the master copy); otherwise it is a conflict.
+- **Propagation examples**:
+  - Increasing `LECTURE_UP_TO` → 1 insert.
+  - Adding a new version for the same lecture → filename and sha256 change → 1 update.
+  - Changing the content under the same file name → sha256 changes → 1 update (asserted, because it cannot be observed by readback).
+  - Re-running → NOOP (the target is not read).
 
-## 12. 応用例 B: CLE → KOAN 成績（一時保存まで）
+## 12. Application Example B: CLE → KOAN Grades (up to temporary save)
 
-| 層 | 定義 | 内容 |
+| layer | definition | content |
 |---|---|---|
-| base | `cle_grades`（sensitive） | 成績グリッドを縦スクロールで全件取得し、long 形式にする（student_id, assessment_id, assessment_title, score, status）。セル id は「列-学生」。`delta.method: snapshot` |
-| base | `cle_gradable_items`（個人情報なし） | 採点可能項目の一覧（list view）から項目ごとの最高点 `max_points` |
-| derived | `exercise_columns`（sensitive 規則による。個人情報なし） | 成績表の演習列（「N 演習課題」）と最高点。partition を宣言しないので全再計算する（小さい） |
-| derived | `final_grades`（sensitive） | 採点式: **100点満点換算** `ROUND_HALF_UP(100 × Σscore / Σmax_points)`（`ddiv`）。未採点・未提出の課題がある学生は hold（登録しない）。出力は (student_id, grade, hold_reason)。`incremental.partition_by: {cle_grades: student_id, exercise_columns: '*'}`（演習列の追加・削除は全学生の再計算）。将来は Excel の期末試験 view（`exam_results`、csv/xlsx driver、student_id で co-partitioned）を JOIN する |
-| flow | `cle_to_koan` | `final_grades` を KOAN の行に対応づける（course_id を付ける）。hold_reason のある学生は holds に回す。delta、update を承認付きで許可、production gate あり |
-| target | `koan_grades`（sensitive, production_gate） | iframe 内の成績入力フォーム。`update_batch`: 変化した学生の欄を入力 →「保存・登録内容チェック画面へ」→ チェック画面で `registrationMethod=1`（一時保存）が選択されていることを確認 →「上記内容で一時保存または確定」→ readback。確定（個別確定チェック、`registrationMethod=7`）は forbidden |
+| base | `cle_grades` (sensitive) | retrieves all rows of the grade grid by vertical scrolling and converts them to long format (student_id, assessment_id, assessment_title, score, status). Cell ids are "column-student". `delta.method: snapshot` |
+| base | `cle_gradable_items` (no personal information) | the maximum points `max_points` per item, from the list of gradable items (list view) |
+| derived | `exercise_columns` (sensitive by rule; no personal information) | the exercise columns of the gradebook (`N 演習課題` (N exercise assignment)) and their maximum points. No partition is declared, so it is fully recomputed (it is small) |
+| derived | `final_grades` (sensitive) | grading formula: **converted to a 100-point scale** `ROUND_HALF_UP(100 × Σscore / Σmax_points)` (`ddiv`). Students with ungraded or unsubmitted assignments are put on hold (not registered). Output is (student_id, grade, hold_reason). `incremental.partition_by: {cle_grades: student_id, exercise_columns: '*'}` (adding or removing an exercise column recomputes all students). In the future, an Excel final-exam view (`exam_results`, csv/xlsx driver, co-partitioned on student_id) will be JOINed |
+| flow | `cle_to_koan` | maps `final_grades` to KOAN rows (attaching course_id). Students with a hold_reason are routed to holds. delta; update allowed with approval; production gate enabled |
+| target | `koan_grades` (sensitive, production_gate) | grade entry form inside an iframe. `update_batch`: enter the fields of the changed students → `保存・登録内容チェック画面へ` (Save / go to registration check screen) → on the check screen, confirm that `registrationMethod=1` (temporary save) is selected → `上記内容で一時保存または確定` (Temporarily save or finalize with the above contents) → readback. Finalization (the per-item finalize checkbox, `registrationMethod=7`) is forbidden |
 
-- 採点式は **derived view に置き**、flow には置かない。flow は対応づけだけを行う。
-- 成績が変わった学生だけが ΔD になる（例: 遅れて採点された 1 名だけが update）。
-- KOAN の書込みは一括保存の UI なので、update_batch が必要である（§9.5）。チェック画面は 2026-12-07 に構造だけ調査（フォーム無変更でボタンを押しただけ）。保存ボタンは選択に応じて一時保存または確定を行うので、選択の確認を保存の直前に置く。
-- 2026-12-07 実行: 65 名を一時保存（28 名は hold で空欄、確定 0）、直後の plan は NOOP。
+- The grading formula is **placed in a derived view**, not in the flow. The flow only performs the mapping.
+- Only students whose grades changed appear in ΔD (e.g. only the one student graded late is updated).
+- Because KOAN's write UI is a batch-save UI, update_batch is required (§9.5). The check screen was investigated for structure only on 2026-12-07 (the button was merely pressed without changing the form). Since the save button performs either a temporary save or finalization depending on the selection, the check of the selection is placed immediately before the save.
+- Execution on 2026-12-07: 65 students were temporarily saved (28 were on hold and left blank, 0 finalized), and the plan immediately afterwards was NOOP.
 
 ---
 
 ## 13. CLI
 ```text
-[--ivm algebraic|partition|full]           # 全コマンド共通: derived view・flow の保守方式（§7.3a、既定 algebraic）
+[--ivm algebraic|partition|full]           # common to all commands: maintenance strategy for derived views and flows (§7.3a, default algebraic)
 validate | compile | discover --view V [--login]
-pull --view V [--show] [--reveal]          # read のみ。materialization は更新しない（差分を消費しない）
-refresh --view V [--full]                  # 増分保守（--full: 全件読取と全再計算）
-ivm-check [--view V]                       # 増分の結果 = 全再計算の結果 を検査（--view なしは全 derived view）
-init-delta --flow F [--accept-unobservable]   # verified initialization（§7.6）
-plan --flow F [--adopt]                    # dry-run。書込みなし
-apply --plan P --approve HASH8             # 承認した plan を実行する。PARTIAL は再開する
+pull --view V [--show] [--reveal]          # read only. Does not update the materialization (does not consume deltas)
+refresh --view V [--full]                  # incremental maintenance (--full: full read and full recomputation)
+ivm-check [--view V]                       # checks incremental result = full recomputation result (all derived views if no --view)
+init-delta --flow F [--accept-unobservable]   # verified initialization (§7.6)
+plan --flow F [--adopt]                    # dry-run. No writes
+apply --plan P --approve HASH8             # executes an approved plan. Resumes PARTIAL ops
 resolve --op OP [--native-id ID | --not-created]
-compensate --op OP --approve OP8           # 補償（§9.4）
+compensate --op OP --approve OP8           # compensation (§9.4)
 verify --run R | credentials set|delete
 ```
 
-## 14. テストと評価
-- 架空アプリ（CSV 目録 → 図書館システム）を定義だけで追加し、core を変更せずに全サイクルが動くこと。
-- IVM のオラクル: ランダムな変更列のあとで、増分保守の結果が全再計算の結果と一致すること。代数的 IVM（§7.3a）は演算子単位（SQL の部分集合と実定義の SQL）と maintainer 単位（連鎖・方式切替・fallback・状態破損）で検査する。target を読まない NOOP。外部読取の回数と再ハッシュの件数。
-- 回復: stage k（すべての k）の後に失敗を注入し、再開または補償したとき、desired 状態の item がちょうど 1 つ（または 0 個）になること。
-- 実構造の mock（CLE の outline、Document、仮想スクロールの成績グリッド、KOAN の iframe）で、実際の定義を検証する。
-- 評価指標: 定義の行数、生成コード量、core の変更数、read の精度、誤更新数、書込み数（full rewrite との比較）、外部読取の回数と費用、再実行時の書込み数、UI 変更時の停止率、conflict の検出、回復の成功率。
+## 14. Testing and Evaluation
+- Add a fictional application (CSV catalog → library system) through definitions alone, and confirm that the full cycle works without changing the core.
+- IVM oracle: after random sequences of changes, the result of incremental maintenance equals the result of full recomputation. Algebraic IVM (§7.3a) is tested at the operator level (an SQL subset and the SQL of the real definitions) and at the maintainer level (chains, strategy switching, fallback, state corruption). NOOP without reading the target. Number of external reads and number of rehashes.
+- Recovery: inject a failure after stage k (for every k), and confirm that after resuming or compensating there is exactly one item in the desired state (or zero).
+- Verify the actual definitions against mocks of the real structures (CLE's outline, Document, the virtually scrolled grade grid, KOAN's iframe).
+- Evaluation metrics: number of definition lines, amount of generated code, number of core changes, read accuracy, number of erroneous updates, number of writes (compared with a full rewrite), number and cost of external reads, number of writes on re-run, stop rate on UI changes, conflict detection, recovery success rate.
 
-## 15. 将来の拡張
-- 双方向: origin、version、provenance、echo suppression、putback の成立条件（GetPut/PutGet）。集約から個別の値への逆伝播は自動生成しない。
-- ~~代数的な差分規則の自動導出~~ → §7.3a で実装（Phase 2）。残り: 集約の加減による更新、未対応 SQL の拡張、性能評価。
-- 次フェーズ: 新しいアプリケーションへの適用を通じた、Relational View 定義と read/update adapter の自動生成・開発支援の高度化（LLM は定義・adapter の生成に使い、通常の伝播は決定的なプログラムで行う原則は維持）。
-- `delta.method: notify` の常駐 watcher。API の差分取得を持つ実 driver。
+## 15. Future Extensions
+- Bidirectional: origin, version, provenance, echo suppression, conditions for a valid putback (GetPut/PutGet). Backward propagation from aggregates to individual values is not generated automatically.
+- ~~Automatic derivation of algebraic delta rules~~ → implemented in §7.3a (Phase 2). Remaining: updates by adding/subtracting aggregates, extending the supported SQL, performance evaluation.
+- Next phase: more advanced automatic generation and development support for Relational View definitions and read/update adapters, through application to new applications (keeping the principle that LLMs are used to generate definitions and adapters while normal propagation is performed by deterministic programs).
+- A resident watcher for `delta.method: notify`. Real drivers with API delta retrieval.
 
 ---
 
-## 付録 A. 設計判断と節の対応
-| D | 内容 | 節 |
+## Appendix A. Correspondence between Design Decisions and Sections
+| D | content | section |
 |---|---|---|
-| D1, D2 | manifest に page/locator を置く。unresolved → BLOCKED | 5.2 |
-| D3 | raw の抽出と SQL での正規化 | 5.2 |
-| D4, D5, D11, D20 | identity binding、asserted 列、claim、未管理の重複 | 5.3 |
+| D1, D2 | pages/locators placed in the manifest. unresolved → BLOCKED | 5.2 |
+| D3 | raw extraction and normalization in SQL | 5.2 |
+| D4, D5, D11, D20 | identity binding, asserted columns, claim, unmanaged duplicates | 5.3 |
 | D6 | holds SQL | 5.5 |
-| D7, D19, D27 | op_id、再開、resolve | 9.1 |
-| D8 | decimal（TEXT 保持、dsum） | 3 |
-| D9 | オンライン専用ファイルの扱い | 5.2 |
-| D10 | plan hash による承認 | 10 |
-| D12, D23 | 直線的なコード生成、raw の型の導出 | 6 |
-| D13, D22 | param | 5.1 |
+| D7, D19, D27 | op_id, resumption, resolve | 9.1 |
+| D8 | decimal (held as TEXT, dsum) | 3 |
+| D9 | handling of online-only files | 5.2 |
+| D10 | approval by plan hash | 10 |
+| D12, D23 | straight-line code generation, derivation of raw types | 6 |
+| D13, D22 | params | 5.1 |
 | D14 | csv driver | 5.2 |
-| D15, D16, D24 | fill_empty、guard、plan 時の baseline | 8 |
+| D15, D16, D24 | fill_empty, guard, baseline at plan time | 8 |
 | D17 | collateral check | 9.5 |
-| D18 | forbidden locator | 5.2, 10 |
-| D21 | 共有フォルダでの実行状態を拒否 | 10 |
-| D25, D26 | verification の種別、upload 前の再ハッシュ | 9.6 |
-| D28 | 読取失敗 → ReadFailure | 8 |
-| D29 | CLE の構造に合わせた view | 11 |
-| D30 | 機微 view の出力境界 | 10 |
-| D31 | read と write の BLOCKED 分離 | 5.2 |
-| D32, D33 | browser の汎用命令、completeness checks、pattern | 5.2 |
-| D34 | 概念版 view を test fixture にする | 14 |
-| D35 | 自動サインイン | 10 |
-| D36 | on_target_change、unmanaged_duplicate、adopt | 5.5, 8 |
-| D37 | derived view、propagation: delta、init-delta | 5.6, 7.5 |
-| D38 | 本書 v0.2（仕様と実装状況の分離） | — |
+| D18 | forbidden locators | 5.2, 10 |
+| D21 | rejecting execution state in shared folders | 10 |
+| D25, D26 | kinds of verification, rehash before upload | 9.6 |
+| D28 | read failure → ReadFailure | 8 |
+| D29 | views matched to CLE's structure | 11 |
+| D30 | output boundary for sensitive views | 10 |
+| D31 | separation of read and write BLOCKED | 5.2 |
+| D32, D33 | generic browser instructions, completeness checks, pattern | 5.2 |
+| D34 | conceptual views used as test fixtures | 14 |
+| D35 | automatic sign-in | 10 |
+| D36 | on_target_change, unmanaged_duplicate, adopt | 5.5, 8 |
+| D37 | derived views, propagation: delta, init-delta | 5.6, 7.5 |
+| D38 | this document v0.2 (separating the specification from the implementation status) | — |
 | D39 | Verified Initialization | 7.6 |
-| D40 | 差分取得の宣言、partition 局所の IVM、materialization、pending | 7.2–7.5 |
-| D41 | fs→CLE の update（内容変更、版の置換） | 11 |
-| D42 | stages、stage journal、再開、補償、unfinished_operation | 9.2–9.4, 9.6 |
-| D43 | final_grades（採点式を derived view に）、update_batch | 9.5, 12 |
-| D44 | 代数的 IVM: SQL → 関係代数 → Z-set の差分規則（partition key 宣言不要）。実行方式 `--ivm` を定義から分離、未対応は検出して fallback | 7.3a, 13 |
+| D40 | declaration of delta capture, partition-local IVM, materialization, pending | 7.2–7.5 |
+| D41 | fs→CLE update (content change, version replacement) | 11 |
+| D42 | stages, stage journal, resumption, compensation, unfinished_operation | 9.2–9.4, 9.6 |
+| D43 | final_grades (grading formula in a derived view), update_batch | 9.5, 12 |
+| D44 | algebraic IVM: SQL → relational algebra → Z-set delta rules (no partition key declaration needed). Execution strategy `--ivm` separated from definitions; unsupported SQL detected with fallback | 7.3a, 13 |

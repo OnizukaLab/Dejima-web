@@ -1,5 +1,5 @@
 # Base view: all lecture PDFs in the local (Dropbox) folder - the whole term, every lecture.
-# One row = one file; lecture_no from the file name ('第N回…'), NULL for files of no lecture.
+# One row = one file; lecture_no from the file name ('第N回…' = lecture N ...), NULL for files of no lecture.
 # Read-only. Which lectures are published is decided by the derived view published_materials.
 version: 1
 view: fs_materials

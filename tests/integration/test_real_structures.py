@@ -270,7 +270,7 @@ def test_cle_to_koan_plan(real):
 def test_grades_are_converted_to_100_points(real):
     st = real.site
     c1, c2, c3 = (c for c, _ in st.columns)
-    st.max_points = {c1: 10, c2: 18, c3: 17}                             # 最高点 of the gradable-item list: 45
+    st.max_points = {c1: 10, c2: 18, c3: 17}                             # 最高点 (maximum points) of the gradable-item list: 45
     u1 = st.students[0][0]
     for c, v in ((c1, "7"), (c2, "13"), (c3, "11.5")):                   # 31.5 / 45 = 70.0
         st.cells[(u1, c)] = (v, "Dummy Person 1 の提出物 採点済")
@@ -330,7 +330,7 @@ def test_koan_batch_saves_only_with_temporary_save_selected(real):
     assert a.BATCH and a.BATCH["max_rows"] == 300 and not a.BLOCKED_WRITE
     src = (REAL_CONFIGS / "views" / "koan_grades.yaml").read_text(encoding="utf-8")
     write = src.split("write:", 1)[1]
-    assert "koan.grades.finalize" not in write and "finalize_method" not in write  # 確定 is never part of a write
+    assert "koan.grades.finalize" not in write and "finalize_method" not in write  # 確定 (finalize) is never part of a write
     batch = write.split("update_batch:", 1)[1]
     assert batch.index("koan.check.temporary_save_selected") < batch.index("koan.check.save")
 

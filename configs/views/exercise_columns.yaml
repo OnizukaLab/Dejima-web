@@ -1,4 +1,4 @@
-# Derived view: the exercise columns of the CLE gradebook ("第N回 演習課題"). No personal data.
+# Derived view: the exercise columns of the CLE gradebook ("第N回 演習課題" = exercise N). No personal data.
 # Used by final_grades as a broadcast input: a new / removed exercise changes every student's grade.
 version: 1
 view: exercise_columns
@@ -7,7 +7,7 @@ schema:
   columns:
     assessment_id:    {type: string, nullable: false}
     assessment_title: {type: string, nullable: false}
-    max_points:       {type: decimal, nullable: true}   # 最高点 from the gradable-item list
+    max_points:       {type: decimal, nullable: true}   # 最高点 (maximum points) from the gradable-item list
   primary_key: [assessment_id]
 capabilities: [read]
 scope: {kind: fixed, id: '${CLE_COURSE_ID}:exercise-columns'}

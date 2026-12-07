@@ -1,8 +1,8 @@
 # Locator manifest for KOAN grade entry, from the read-only structure survey of 2026-12-06
 # (docs/ui-discovery.md). The grade-entry form lives in a same-origin iframe reached through the portal
 # menu. Read path resolved. Check screen surveyed 2026-12-07 (structure only, form unchanged, nothing saved):
-# the form's "保存・登録内容チェック画面へ" leads to a check screen whose single button "上記内容で一時保存または確定"
-# saves OR FINALISES depending on the radio registrationMethod (1 = 一時保存, default; 7 = 確定). The screen
+# the form's "保存・登録内容チェック画面へ" (save, go to the check screen) leads to a check screen whose single button "上記内容で一時保存または確定" (temporarily save or finalize the above)
+# saves OR FINALISES depending on the radio registrationMethod (1 = 一時保存 temporary save, default; 7 = 確定 finalize). The screen
 # after that button is not observed: the write is verified by reading the form back.
 # Finalisation (individual finalize checkbox, any 確定 button) is forbidden.
 version: 1
@@ -13,7 +13,7 @@ login:   # automatic sign-in (D35); structure surveyed 2026-12-07 on the logged-
          # KOAN redirects to the IdP directly (not yet observed with an expired session)
   credential: ou-idp            # dejima credentials set --name ou-idp (Windows Credential Manager)
   form_origin: 'https://ou-idp.auth.osaka-u.ac.jp'
-  username: {css: '#USER_ID'}           # label 大阪大学個人ID
+  username: {css: '#USER_ID'}           # label 大阪大学個人ID (Osaka University personal ID)
   password: {css: '#USER_PASSWORD'}
   submit: {css: 'input[name="cmdForm.Submit"]'}
   timeout_s: 60
@@ -36,7 +36,7 @@ locators:
     params: [student_id]
   koan.grades.to_check_screen:    # onclick callBlocCheckFunc(); no dialog observed with an unchanged form
     {frame: 'iframe', css: 'input[type=button][value="保存・登録内容チェック画面へ"]'}
-  koan.check.temporary_save_selected:   # guard: the 一時保存 radio is the selected one
+  koan.check.temporary_save_selected:   # guard: the 一時保存 (temporary save) radio is the selected one
     {frame: 'iframe', css: 'input[type=radio][name="registrationMethod"][value="1"]:checked'}
   koan.check.save:                # onclick callBlockUpdate(); saves or FINALISES per registrationMethod
     frame: 'iframe'

@@ -58,7 +58,7 @@ def test_batch_save_then_only_changed_students(g):
     assert len(p["ops"]) == 11 and all(o["kind"] == "update" for o in p["ops"])
     r = g.apply(p)
     assert r["status"] == "applied", [x.get("message") for x in r["results"]][:2]
-    assert st.koan_saves == 1 and st.koan_finalize_pressed == 0          # one 一時保存 for the whole batch
+    assert st.koan_saves == 1 and st.koan_finalize_pressed == 0          # one 一時保存 (temporary save) for the whole batch
     assert all("verified by readback (batch of 11)" in x["message"] for x in r["results"])
     before = koan(st)
     assert all(g_ and g_ == sv for g_, sv in before.values())            # every grade stored (as draft)
@@ -106,7 +106,7 @@ def test_held_and_locked_students_are_never_written(g):
 def test_save_is_refused_unless_temporary_save_is_selected(g):
     resolve(g)
     st = g.site
-    st.koan_default_method = "7"                                         # 確定 preselected: never press save
+    st.koan_default_method = "7"                                         # 確定 (finalize) preselected: never press save
     r = g.apply(g.plan("cle_to_koan"))
     assert r["status"] == "stopped"
     assert st.koan_saves == 0 and st.koan_finalize_pressed == 0

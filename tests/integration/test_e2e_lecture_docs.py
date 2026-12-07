@@ -155,7 +155,7 @@ def test_update_saved_but_response_lost_is_settled_by_observation(cle):
 def test_interrupted_insert_is_resumed_without_a_second_document(cle):
     cle.params["LECTURE_UP_TO"] = "5"
     p = cle.plan("fs_to_cle")
-    cle.fault_injection["stage_fail"] = {"insert:content": "before"}  # e.g. the browser crashed after "ドキュメント"
+    cle.fault_injection["stage_fail"] = {"insert:content": "before"}  # e.g. the browser crashed after "ドキュメント" (document)
     r = cle.apply(p)
     res = r["results"][0]
     assert res["status"] == "PARTIAL" and res["stages"]["create"]["status"] == "DONE"

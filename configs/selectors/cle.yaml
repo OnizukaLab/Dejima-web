@@ -12,15 +12,15 @@ login:   # automatic sign-in (D35); structure surveyed 2026-12-07 on the logged-
   form_origin: 'https://ou-idp.auth.osaka-u.ac.jp'
   detect: {css: '#loginsaml'}          # CLE sign-in page (/?new_loc=...): button to the university SSO
   start: {css: '#loginsaml'}
-  username: {css: '#USER_ID'}           # label 大阪大学個人ID
+  username: {css: '#USER_ID'}           # label 大阪大学個人ID (Osaka University personal ID)
   password: {css: '#USER_PASSWORD'}
   submit: {css: 'input[name="cmdForm.Submit"]'}
   timeout_s: 60
 pages:
   cle.outline:     {url: 'https://www.cle.osaka-u.ac.jp/ultra/courses/${CLE_COURSE_ID}/outline'}
-  # a document by id. Survey 2026-12-07 (hidden test document _3108394_1): "ドキュメント" redirects to
+  # a document by id. Survey 2026-12-07 (hidden test document _3108394_1): "ドキュメント" (document) redirects to
   # .../document/<id>?view=content&state=new; a never-saved document opens in the editor at this URL, a saved one
-  # in the view (with "コンテンツを編集する")
+  # in the view (with "コンテンツを編集する" = edit content)
   cle.document_editor:   # resume of an interrupted insert (the document was created, never saved)
     {url: 'https://www.cle.osaka-u.ac.jp/ultra/courses/${CLE_COURSE_ID}/document/{document_id}?view=content'}
   cle.document_view:
@@ -46,12 +46,12 @@ locators:
     css: 'button[data-analytics-id="document.panel.enter-edit-mode-button"]'
   cle.document.title_input:
     css: 'input[data-analytics-id="document.panel.header-text-input"]'
-  # "ファイルのアップロード" of an empty document: opens the file chooser (File System Access API unless
+  # "ファイルのアップロード" (upload file) of an empty document: opens the file chooser (File System Access API unless
   # file_picker: input; then a hidden <input type=file multiple>). Observed 2026-12-07 on a hidden test document.
   cle.document.add_file_button:
     css: 'button[data-analytics-id="documents.emptySection.fileUpload.button"]'
     file_chooser: true
-  # after the upload a dialog "ファイルオプションの編集" opens (display name = file name, display options)
+  # after the upload a dialog "ファイルオプションの編集" (edit file options) opens (display name = file name, display options)
   cle.document.file_options_save:
     css: 'button[data-analytics-id="document.panel.row.block.file-properties-dialog.dialogFooter.save.button"]'
   cle.document.file_block_by_name:
@@ -61,7 +61,7 @@ locators:
   # MUI select; its hidden input carries the value (HIDDEN on a new document)
   cle.document.visibility:
     css: 'div[role=combobox][aria-label="コンテンツの表示設定"]'
-  cle.document.visibility_visible:   # options: VISIBLE 学生に表示 / HIDDEN 学生に非表示 / PARTIALLY_VISIBLE リリース条件
+  cle.document.visibility_visible:   # options: VISIBLE 学生に表示 (visible to students) / HIDDEN 学生に非表示 (hidden) / PARTIALLY_VISIBLE リリース条件 (release conditions)
     css: 'li[role=option][data-value="VISIBLE"]'
   cle.document.save:
     css: 'button[data-analytics-id="document.panel.save.button"]'
@@ -72,13 +72,13 @@ locators:
     css: 'div.content-list-item[data-content-id="{document_id}"] a[data-analytics-id$="outline.document.link"]'
     params: [document_id]
   # --- write side: replace the file of an existing document (survey 2026-12-07 on the hidden test document) ---
-  # The editor has no "replace file": "ブロックを編集" only edits the display name / options. A file is replaced
-  # by "ブロックを削除" (no confirmation) and "ファイルのアップロード" of the then empty document. Nothing is
-  # committed before "保存" (an unsaved deletion was discarded when the page was left).
-  cle.document.edit:       {css: 'button[data-analytics-id="document.panel.edit.button"]'}   # コンテンツを編集する
+  # The editor has no "replace file": "ブロックを編集" (edit block) only edits the display name / options. A file is replaced
+  # by "ブロックを削除" (delete block; no confirmation) and "ファイルのアップロード" of the then empty document. Nothing is
+  # committed before "保存" (save) (an unsaved deletion was discarded when the page was left).
+  cle.document.edit:       {css: 'button[data-analytics-id="document.panel.edit.button"]'}   # コンテンツを編集する (edit content)
   cle.document.delete_file_block:
-    css: 'button[data-analytics-id="document.panel.row.block.delete.button"]'   # ブロックを削除
-    click: dispatch   # a divider ("行 1 に新しいコンテンツを追加") overlays it
+    css: 'button[data-analytics-id="document.panel.row.block.delete.button"]'   # ブロックを削除 (delete block)
+    click: dispatch   # a divider ("行 1 に新しいコンテンツを追加" = add new content at row 1) overlays it
   cle.document.add_file:   {role: button, name: 'TODO add file block', status: unresolved}
   cle.document.file_menu_by_name:
     {role: button, name: '{filename} のその他のオプション', params: [filename], status: unresolved,
@@ -87,8 +87,8 @@ locators:
                               note: 'replace-file entry of the file menu (not surveyed); opens a file chooser?'}
   # --- recovery of an interrupted lecture-document insert (design §9; not surveyed) ---
   # compensation of an interrupted insert = delete the half-made document. Surveyed 2026-12-07 by deleting the hidden
-  # test document _3108394_1 (user permission): item menu 編集 / コピー / 削除 -> alertdialog "ドキュメントを削除しますか？"
-  # (it does NOT name the document) -> 削除. The menu and dialog exist only while open.
+  # test document _3108394_1 (user permission): item menu 編集 / コピー / 削除 (edit / copy / delete) -> alertdialog "ドキュメントを削除しますか？" (delete the document?)
+  # (it does NOT name the document) -> 削除 (delete). The menu and dialog exist only while open.
   cle.outline.hidden_item:   # guard: the item with this id is there and hidden from students
     css: 'div.content-list-item[data-content-id="{document_id}"] input[data-analytics-id="course.content.visibility.button"][value="HIDDEN"]'
     params: [document_id]
@@ -146,8 +146,8 @@ tables:
     columns:
       column_id: {attr: data-testid, regex: 'gridview\.(_\d+_\d+)$'}
       title:     {attr: aria-label}
-  # gradable items (list view, surveyed 2026-12-07): one row per gradebook column; columns 項目 / カテゴリ /
-  # 最高点 / 期限日 / 採点ステータス / 投稿. Holds no student data.
+  # gradable items (list view, surveyed 2026-12-07): one row per gradebook column; columns 項目 / カテゴリ / (item / category /
+  # 最高点 / 期限日 / 採点ステータス / 投稿 (maximum points / due date / grading status / posted). Holds no student data.
   cle.grades.items:
     ready: {css: 'table[aria-label="採点可能項目"] tr.grade-list[data-column-id]'}
     stable_ms: 1500
@@ -156,7 +156,7 @@ tables:
       column_id:  {attr: data-column-id, regex: '^(_\d+_\d+)$'}
       title:      {locator: {css: 'td:nth-child(1)'}, regex: '^\s*(.+?)(?=\s*\n|\s+\d+人(?:未提出|中)|\s*$)'}
       max_points: {locator: {css: 'td:nth-child(3)'}, regex: '^\s*(\d+(?:\.\d+)?)\s*$', optional: true}
-  cle.grades.items_header:   # guard: the 3rd column is 最高点
+  cle.grades.items_header:   # guard: the 3rd column is 最高点 (maximum points)
     ready: {css: 'table[aria-label="採点可能項目"] thead th'}
     row: {css: 'table[aria-label="採点可能項目"] thead th:nth-child(3)'}
     columns:

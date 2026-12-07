@@ -2,10 +2,10 @@
 # Never put credentials or student data here.
 # MATERIALS_ROOT: the local lecture-materials folder (machine specific) -> set it in the local params.yaml
 CLE_COURSE_ID: '_238207_1'
-LECTURE_TITLE_REGEX: '^(?:第)?(\d+)(?:回)? 講義資料$'   # real titles (2026-12-07): '8 講義資料'
-# KOAN target course (survey 2026-12-06): 2026 秋～冬学期 情報通信数学 II
+LECTURE_TITLE_REGEX: '^(?:第)?(\d+)(?:回)? 講義資料$'   # real titles (2026-12-07): '8 講義資料' (lecture materials 8)
+# KOAN target course (survey 2026-12-06): 2026 autumn-winter term, 情報通信数学 II (Information and Communication Mathematics II)
 KOAN_YEAR: '2026'
 KOAN_TIMETABLE_CODE: '082232'
 KOAN_COURSE_ID: '2026:082232'
-LECTURE_FILE_REGEX: '^第(\d+)回'   # lecture number in local file names ('第9回：…pdf')
+LECTURE_FILE_REGEX: '^第(\d+)回'   # lecture number in local file names ('第9回：…pdf' = lecture 9: ...)
 LECTURE_UP_TO: '9'   # published_materials: lectures published so far (course progress)

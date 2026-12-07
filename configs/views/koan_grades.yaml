@@ -1,6 +1,6 @@
 # KOAN grade entry for one course. PERSONAL DATA (sensitive) and production-gated.
-# Survey 2026-12-06: portal menu 成績登録 -> course list (iframe) -> grade-entry form (iframe).
-# Rows are matched by 学籍番号 (hidden gakuNo<N>) and the row number N of inputHyoka<N>.
+# Survey 2026-12-06: portal menu 成績登録 (grade registration) -> course list (iframe) -> grade-entry form (iframe).
+# Rows are matched by 学籍番号 (student ID; hidden gakuNo<N>) and the row number N of inputHyoka<N>.
 # Writes are BLOCKED: the save / check screen has not been surveyed. Finalisation is never defined.
 version: 1
 view: koan_grades

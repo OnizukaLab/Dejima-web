@@ -3,8 +3,8 @@
 # grade -> KOAN). A future exam score view (Excel) joins here as a second input partitioned by student_id.
 #
 # Formula (2026-12-07, the user): exercise scores converted to 100 points =
-#   ROUND_HALF_UP(100 * sum(score) / sum(max_points)) over the exercise columns (max_points = 最高点 of the
-#   CLE gradable-item list). An interim grade (registered up to 一時保存), not the final grade.
+#   ROUND_HALF_UP(100 * sum(score) / sum(max_points)) over the exercise columns (max_points = 最高点 (maximum points) of the
+#   CLE gradable-item list). An interim grade (registered up to 一時保存 = temporary save), not the final grade.
 # A student with an exercise not graded (unsubmitted / not yet graded) is held, and so is everybody when an
 # exercise has no 最高点: hold_reason says why (counts only, no values).
 version: 1
