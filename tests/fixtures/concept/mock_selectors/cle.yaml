@@ -1,0 +1,36 @@
+# Mock-site manifest: same symbols as configs/selectors/cle.yaml, resolved against tests/fixtures/mock_sites.py
+version: 1
+manifest: cle
+allowed_origins: ['http://127.0.0.1']
+pages:
+  cle.outline: {url: '${MOCK_BASE}/ultra/courses/${CLE_COURSE_ID}/outline'}
+  cle.grades:  {url: '${MOCK_BASE}/ultra/courses/${CLE_COURSE_ID}/grades'}
+locators:
+  cle.course_identity: {kind: scope, url_regex: '/ultra/courses/${CLE_COURSE_ID}/'}
+  cle.materials.list:            {css: '[data-dejima="content-list"]'}
+  cle.materials.add:             {role: button, name: 'Add content'}
+  cle.materials.file_input:      {label: 'File'}
+  cle.materials.title:           {label: 'Title'}
+  cle.materials.save:            {role: button, name: 'Save'}
+  cle.materials.edit_by_remote_id: {role: button, name: 'Edit {remote_id}', params: [remote_id]}
+  cle.materials.replace_file:    {label: 'Replace file'}
+  cle.materials.delete:          {role: button, name: 'Delete', forbidden: true}
+tables:
+  cle.materials.rows:
+    ready: {css: '[data-dejima="content-list"]'}
+    row: {css: '[data-dejima="content-item"]'}
+    columns:
+      remote_id: {attr: data-content-id}
+      title:     {locator: {css: '[data-dejima="title"]'}}
+      filename:  {locator: {css: '[data-dejima="file"]'}, optional: true}
+  cle.grades.rows:
+    ready: {css: '[data-dejima="gradebook"]'}
+    count: {locator: {css: '[data-dejima="student-count"]'}, regex: '(\d+)'}
+    pagination: {next: {role: link, name: 'Next'}, max_pages: 20}
+    row: {css: '[data-dejima="student-row"]'}
+    columns:
+      student_id: {attr: data-student-id}
+      a1_score:   {locator: {css: '[data-assessment-id="A1"]'}}
+      a1_status:  {locator: {css: '[data-assessment-id="A1"]'}, attr: data-status}
+      a2_score:   {locator: {css: '[data-assessment-id="A2"]'}}
+      a2_status:  {locator: {css: '[data-assessment-id="A2"]'}, attr: data-status}

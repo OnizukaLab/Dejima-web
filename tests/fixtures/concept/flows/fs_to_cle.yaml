@@ -1,0 +1,19 @@
+version: 1
+flow: fs_to_cle
+description: Upload local lecture materials to the CLE course (create / replace on content change)
+sources: [fs_materials]
+target: cle_materials
+mapping:
+  sql: |
+    SELECT relative_path AS source_key, title, filename, sha256, file_path
+    FROM fs_materials
+  key: [source_key]
+  managed_columns: [title, filename, sha256]
+  payload_columns: [file_path]
+policy:
+  direction: forward
+  insert: approve
+  update: approve
+  delete: never
+  conflict: stop
+  on_target_change: keep

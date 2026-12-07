@@ -1,0 +1,53 @@
+# Material items of one CLE (Blackboard Ultra) course, managed by dejima via identity bindings.
+# The write steps are the *assumed* UI procedure; every locator is unresolved until Phase 5 discovery.
+version: 1
+view: cle_materials
+description: CLE course content items created from local files
+schema:
+  columns:
+    source_key: {type: string, nullable: false}     # external key (fs relative_path), kept in binding table
+    remote_id:  {type: string, nullable: true}      # CLE native content id
+    title:      {type: string, nullable: false, compare: {strip: true, collapse_ws: true}}
+    filename:   {type: string, nullable: true}
+    sha256:     {type: sha256, nullable: true}      # not observable in CLE -> recorded (asserted)
+    file_path:  {type: path,   nullable: true}      # write payload only
+  primary_key: [source_key]
+capabilities: [read, insert, update]
+scope: {kind: fixed, id: '${CLE_COURSE_ID}:materials'}
+manifest: cle
+identity:
+  external_key: [source_key]
+  native_key: remote_id
+  recorded_columns: [sha256]
+  claim: {match: [title, filename]}    # title alone is ambiguous (同名stemの pdf/pptx が存在)
+read:
+  driver: browser
+  steps:
+    - {op: navigate, page_ref: cle.outline}
+    - {op: assert_scope, ref: cle.course_identity}
+    - {op: extract_rows, ref: cle.materials.rows, into: items}
+  transform:
+    sql: |
+      SELECT remote_id, title, filename, NULL AS file_path FROM items
+  completeness: {required: true}
+write:
+  insert:
+    steps:
+      - {op: navigate, page_ref: cle.outline}
+      - {op: assert_scope, ref: cle.course_identity}
+      - {op: click, locator_ref: cle.materials.add}
+      - {op: upload, locator_ref: cle.materials.file_input, bind: new.file_path, expect_sha256: new.sha256}
+      - {op: fill, locator_ref: cle.materials.title, bind: new.title}
+      - {op: click, locator_ref: cle.materials.save}
+      - {op: wait_visible, locator_ref: cle.materials.list}
+    verify: readback
+  update:
+    steps:
+      - {op: navigate, page_ref: cle.outline}
+      - {op: assert_scope, ref: cle.course_identity}
+      - {op: click, locator_ref: cle.materials.edit_by_remote_id, args: {remote_id: old.remote_id}}
+      - {op: upload, locator_ref: cle.materials.replace_file, bind: new.file_path, expect_sha256: new.sha256}
+      - {op: fill, locator_ref: cle.materials.title, bind: new.title}
+      - {op: click, locator_ref: cle.materials.save}
+      - {op: wait_visible, locator_ref: cle.materials.list}
+    verify: readback

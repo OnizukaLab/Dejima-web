@@ -1,0 +1,264 @@
+{
+  "$defs": {
+    "HoldsDef": {
+      "additionalProperties": false,
+      "properties": {
+        "sql": {
+          "title": "Sql",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "title": "HoldsDef",
+      "type": "object"
+    },
+    "IncrementalDef": {
+      "additionalProperties": false,
+      "description": "Partition locality of a derived view / mapping (design §7.3): output rows whose `output` column is v\ndepend only on the input rows whose partition column is v. '*' = a broadcast input (any change of it\nrecomputes everything).",
+      "properties": {
+        "partition_by": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "minProperties": 1,
+          "title": "Partition By",
+          "type": "object"
+        },
+        "output": {
+          "title": "Output",
+          "type": "string"
+        }
+      },
+      "required": [
+        "partition_by",
+        "output"
+      ],
+      "title": "IncrementalDef",
+      "type": "object"
+    },
+    "MappingDef": {
+      "additionalProperties": false,
+      "properties": {
+        "sql": {
+          "title": "Sql",
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "default": {},
+          "title": "Params",
+          "type": "object"
+        },
+        "key": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Key",
+          "type": "array"
+        },
+        "managed_columns": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Managed Columns",
+          "type": "array"
+        },
+        "payload_columns": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Payload Columns",
+          "type": "array"
+        },
+        "holds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HoldsDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "incremental": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IncrementalDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "sql",
+        "key",
+        "managed_columns"
+      ],
+      "title": "MappingDef",
+      "type": "object"
+    },
+    "PolicyDef": {
+      "additionalProperties": false,
+      "properties": {
+        "direction": {
+          "const": "forward",
+          "default": "forward",
+          "title": "Direction",
+          "type": "string"
+        },
+        "insert": {
+          "default": "never",
+          "enum": [
+            "approve",
+            "never"
+          ],
+          "title": "Insert",
+          "type": "string"
+        },
+        "update": {
+          "default": "never",
+          "enum": [
+            "approve",
+            "never"
+          ],
+          "title": "Update",
+          "type": "string"
+        },
+        "delete": {
+          "const": "never",
+          "default": "never",
+          "title": "Delete",
+          "type": "string"
+        },
+        "conflict": {
+          "const": "stop",
+          "default": "stop",
+          "title": "Conflict",
+          "type": "string"
+        },
+        "on_target_change": {
+          "default": "keep",
+          "enum": [
+            "keep",
+            "stop",
+            "overwrite"
+          ],
+          "title": "On Target Change",
+          "type": "string"
+        },
+        "unmanaged_duplicate": {
+          "default": "stop",
+          "enum": [
+            "stop",
+            "adopt"
+          ],
+          "title": "Unmanaged Duplicate",
+          "type": "string"
+        },
+        "propagation": {
+          "default": "full",
+          "enum": [
+            "full",
+            "delta"
+          ],
+          "title": "Propagation",
+          "type": "string"
+        },
+        "production_enabled": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Production Enabled"
+        },
+        "plan_ttl_minutes": {
+          "default": 60,
+          "exclusiveMinimum": 0,
+          "maximum": 1440,
+          "title": "Plan Ttl Minutes",
+          "type": "integer"
+        }
+      },
+      "title": "PolicyDef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "flow": {
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "title": "Flow",
+      "type": "string"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Description"
+    },
+    "sources": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Sources",
+      "type": "array"
+    },
+    "target": {
+      "title": "Target",
+      "type": "string"
+    },
+    "mapping": {
+      "$ref": "#/$defs/MappingDef"
+    },
+    "policy": {
+      "$ref": "#/$defs/PolicyDef",
+      "default": {
+        "direction": "forward",
+        "insert": "never",
+        "update": "never",
+        "delete": "never",
+        "conflict": "stop",
+        "on_target_change": "keep",
+        "unmanaged_duplicate": "stop",
+        "propagation": "full",
+        "production_enabled": null,
+        "plan_ttl_minutes": 60
+      }
+    }
+  },
+  "required": [
+    "version",
+    "flow",
+    "sources",
+    "target",
+    "mapping"
+  ],
+  "title": "FlowDef",
+  "type": "object"
+}

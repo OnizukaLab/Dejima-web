@@ -1,0 +1,76 @@
+# Files inside the lecture Documents of one CLE (Blackboard Ultra) course (one row = one file block).
+# Survey 2026-12-06: materials are file blocks inside "第N回 講義資料" Ultra Documents, not separate
+# content items. Rows are bound to local files through identity bindings (native key = block id).
+# Writes are BLOCKED: the document editing UI has not been surveyed.
+version: 1
+view: cle_materials
+description: File blocks in CLE lecture documents
+schema:
+  columns:
+    source_key:  {type: string, nullable: false}  # external key (local relative path), kept in the binding table
+    block_id:    {type: string, nullable: true}   # CLE file block id (native key; stability across edits unverified)
+    document_id: {type: string, nullable: false}
+    lecture_no:  {type: integer, nullable: false}
+    filename:    {type: string, nullable: false}
+    sha256:      {type: sha256, nullable: true}   # not observable in CLE (inline viewer) -> recorded (asserted)
+    file_path:   {type: path,   nullable: true}   # write payload only
+  primary_key: [source_key]
+capabilities: [read, insert, update]
+scope: {kind: fixed, id: '${CLE_COURSE_ID}:materials'}
+manifest: cle
+identity:
+  external_key: [source_key]
+  native_key: block_id
+  recorded_columns: [sha256]
+  # match: an existing item that IS this file (never upload a duplicate);
+  # adopt_match: an existing item that stands for this lecture's file (folder is the master: adopted
+  # with `plan --adopt` and replaced by the local file, also when the CLE copy has another name)
+  claim: {match: [document_id, filename], adopt_match: [document_id]}
+read:
+  driver: browser
+  steps:
+    - {op: navigate, page_ref: cle.outline}
+    - {op: assert_scope, ref: cle.course_identity}
+    - {op: extract_rows, ref: cle.outline.items, into: items}
+    - op: extract_each
+      ref: cle.document.files
+      source: items
+      url_column: url
+      match: {kind: '^document$', title: '${LECTURE_TITLE_REGEX}'}
+      carry: [content_id, title]
+      into: files
+  transform:
+    sql: |
+      SELECT block_id, content_id AS document_id,
+             CAST(regex_extract(title, :LECTURE_TITLE_REGEX) AS INTEGER) AS lecture_no,
+             filename, NULL AS file_path
+      FROM files
+  completeness:
+    required: true
+    checks:
+      - sql: SELECT block_id FROM files GROUP BY block_id HAVING COUNT(*) > 1
+        message: the same file block id appears twice
+write:
+  insert:
+    steps:
+      - {op: navigate, page_ref: cle.outline}
+      - {op: assert_scope, ref: cle.course_identity}
+      - {op: follow, locator_ref: cle.outline.document_link, args: {document_id: new.document_id}}
+      - {op: click, locator_ref: cle.document.edit}
+      - {op: click, locator_ref: cle.document.add_file}
+      - {op: upload, locator_ref: cle.document.file_input, bind: new.file_path, expect_sha256: new.sha256}
+      - {op: click, locator_ref: cle.document.save}
+      - {op: wait_visible, locator_ref: cle.document.saved}
+    verify: readback
+  update:
+    steps:
+      - {op: navigate, page_ref: cle.outline}
+      - {op: assert_scope, ref: cle.course_identity}
+      - {op: follow, locator_ref: cle.outline.document_link, args: {document_id: old.document_id}}
+      - {op: click, locator_ref: cle.document.edit}
+      - {op: click, locator_ref: cle.document.file_menu_by_name, args: {filename: old.filename}}
+      - {op: click, locator_ref: cle.document.replace_file}
+      - {op: upload, locator_ref: cle.document.file_input, bind: new.file_path, expect_sha256: new.sha256}
+      - {op: click, locator_ref: cle.document.save}
+      - {op: wait_visible, locator_ref: cle.document.saved}
+    verify: readback

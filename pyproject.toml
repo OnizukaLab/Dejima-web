@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dejima"  # Dejima-web
+version = "0.8.0"
+description = "Relational views over existing applications with declarative read/write mappings and SQL-based update propagation"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.7", "PyYAML>=6", "Jinja2>=3.1", "playwright>=1.45"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+dejima = ["templates/*.j2"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider"
+pythonpath = ["src"]

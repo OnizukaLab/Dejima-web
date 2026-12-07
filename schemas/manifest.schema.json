@@ -1,0 +1,846 @@
+{
+  "$defs": {
+    "CellsDef": {
+      "additionalProperties": false,
+      "description": "Wide-to-long: every element matching `locator` inside a row becomes one record\n(row columns + cell columns).",
+      "properties": {
+        "locator": {
+          "$ref": "#/$defs/LocatorSpec"
+        },
+        "columns": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ColumnExtract"
+          },
+          "minProperties": 1,
+          "title": "Columns",
+          "type": "object"
+        }
+      },
+      "required": [
+        "locator",
+        "columns"
+      ],
+      "title": "CellsDef",
+      "type": "object"
+    },
+    "ColumnExtract": {
+      "additionalProperties": false,
+      "properties": {
+        "locator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocatorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "attr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attr"
+        },
+        "input_value": {
+          "default": false,
+          "title": "Input Value",
+          "type": "boolean"
+        },
+        "regex": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Regex"
+        },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        },
+        "all": {
+          "default": false,
+          "title": "All",
+          "type": "boolean"
+        },
+        "classify": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Classify"
+        },
+        "default": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Default"
+        }
+      },
+      "title": "ColumnExtract",
+      "type": "object"
+    },
+    "CountDef": {
+      "additionalProperties": false,
+      "properties": {
+        "locator": {
+          "$ref": "#/$defs/LocatorSpec"
+        },
+        "regex": {
+          "default": "(\\d+)",
+          "title": "Regex",
+          "type": "string"
+        }
+      },
+      "required": [
+        "locator"
+      ],
+      "title": "CountDef",
+      "type": "object"
+    },
+    "DialogDef": {
+      "additionalProperties": false,
+      "properties": {
+        "accept": {
+          "title": "Accept",
+          "type": "string"
+        },
+        "reject": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reject"
+        }
+      },
+      "required": [
+        "accept"
+      ],
+      "title": "DialogDef",
+      "type": "object"
+    },
+    "LocatorDef": {
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "exact": {
+          "default": true,
+          "title": "Exact",
+          "type": "boolean"
+        },
+        "testid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Testid"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "css": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Css"
+        },
+        "within": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Within"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame"
+        },
+        "status": {
+          "default": "resolved",
+          "enum": [
+            "resolved",
+            "unresolved"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "forbidden": {
+          "default": false,
+          "title": "Forbidden",
+          "type": "boolean"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "params": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Params",
+          "type": "array"
+        },
+        "kind": {
+          "default": "element",
+          "enum": [
+            "element",
+            "scope",
+            "navigation"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "click": {
+          "default": "pointer",
+          "enum": [
+            "pointer",
+            "dispatch"
+          ],
+          "title": "Click",
+          "type": "string"
+        },
+        "file_chooser": {
+          "default": false,
+          "title": "File Chooser",
+          "type": "boolean"
+        },
+        "dialog": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DialogDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "url_regex": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url Regex"
+        },
+        "text_regex": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text Regex"
+        },
+        "attr": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attr"
+        }
+      },
+      "title": "LocatorDef",
+      "type": "object"
+    },
+    "LocatorSpec": {
+      "additionalProperties": false,
+      "properties": {
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "exact": {
+          "default": true,
+          "title": "Exact",
+          "type": "boolean"
+        },
+        "testid": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Testid"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Label"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        },
+        "css": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Css"
+        },
+        "within": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Within"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame"
+        }
+      },
+      "title": "LocatorSpec",
+      "type": "object"
+    },
+    "LoginDef": {
+      "additionalProperties": false,
+      "description": "Automatic sign-in (D35). Everything application-specific about the sign-in lives here.\n\nWhen a navigation lands on a sign-in page instead of the requested page, the driver\n(1) recognises it by `detect` on an allowed origin and clicks `start` (navigation only), or\nis redirected to `form_origin` directly; (2) fills `username` / `password` with the secret\nnamed `credential` from the OS credential store - only if the page's origin equals\n`form_origin` and each locator matches exactly one element; (3) clicks `submit` once.\nAnything other than arriving at the requested page (wrong password, an extra step such as\nMFA) stops the read; with --login the user may finish the sign-in by hand.",
+      "properties": {
+        "credential": {
+          "pattern": "^[A-Za-z0-9_.\\-]+$",
+          "title": "Credential",
+          "type": "string"
+        },
+        "form_origin": {
+          "title": "Form Origin",
+          "type": "string"
+        },
+        "detect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocatorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "start": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocatorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "username": {
+          "$ref": "#/$defs/LocatorSpec"
+        },
+        "password": {
+          "$ref": "#/$defs/LocatorSpec"
+        },
+        "submit": {
+          "$ref": "#/$defs/LocatorSpec"
+        },
+        "timeout_s": {
+          "default": 60,
+          "exclusiveMinimum": 0,
+          "maximum": 600,
+          "title": "Timeout S",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "credential",
+        "form_origin",
+        "username",
+        "password",
+        "submit"
+      ],
+      "title": "LoginDef",
+      "type": "object"
+    },
+    "PageDef": {
+      "additionalProperties": false,
+      "properties": {
+        "url": {
+          "title": "Url",
+          "type": "string"
+        },
+        "status": {
+          "default": "resolved",
+          "enum": [
+            "resolved",
+            "unresolved"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        }
+      },
+      "required": [
+        "url"
+      ],
+      "title": "PageDef",
+      "type": "object"
+    },
+    "PaginationDef": {
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "default": "next",
+          "enum": [
+            "next",
+            "load_more",
+            "scroll"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "next": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocatorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "container": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocatorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "key": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Key",
+          "type": "array"
+        },
+        "max_pages": {
+          "default": 50,
+          "exclusiveMinimum": 0,
+          "title": "Max Pages",
+          "type": "integer"
+        },
+        "settle_ms": {
+          "default": 300,
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Settle Ms",
+          "type": "integer"
+        },
+        "click": {
+          "default": "pointer",
+          "enum": [
+            "pointer",
+            "dispatch"
+          ],
+          "title": "Click",
+          "type": "string"
+        }
+      },
+      "title": "PaginationDef",
+      "type": "object"
+    },
+    "TableDef": {
+      "additionalProperties": false,
+      "properties": {
+        "status": {
+          "default": "resolved",
+          "enum": [
+            "resolved",
+            "unresolved"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
+        "frame": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Frame"
+        },
+        "ready": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LocatorSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "stable_ms": {
+          "anyOf": [
+            {
+              "maximum": 60000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Stable Ms"
+        },
+        "row": {
+          "$ref": "#/$defs/LocatorSpec"
+        },
+        "columns": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ColumnExtract"
+          },
+          "title": "Columns",
+          "type": "object"
+        },
+        "cells": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CellsDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "pagination": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PaginationDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "count": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CountDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "row",
+        "columns"
+      ],
+      "title": "TableDef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "manifest": {
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "title": "Manifest",
+      "type": "string"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Description"
+    },
+    "allowed_origins": {
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Allowed Origins",
+      "type": "array"
+    },
+    "transit_origins": {
+      "default": [],
+      "items": {
+        "type": "string"
+      },
+      "title": "Transit Origins",
+      "type": "array"
+    },
+    "login": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/LoginDef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "file_picker": {
+      "default": "default",
+      "enum": [
+        "default",
+        "input"
+      ],
+      "title": "File Picker",
+      "type": "string"
+    },
+    "pages": {
+      "additionalProperties": {
+        "$ref": "#/$defs/PageDef"
+      },
+      "default": {},
+      "title": "Pages",
+      "type": "object"
+    },
+    "locators": {
+      "additionalProperties": {
+        "$ref": "#/$defs/LocatorDef"
+      },
+      "default": {},
+      "title": "Locators",
+      "type": "object"
+    },
+    "tables": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TableDef"
+      },
+      "default": {},
+      "title": "Tables",
+      "type": "object"
+    }
+  },
+  "required": [
+    "version",
+    "manifest",
+    "allowed_origins"
+  ],
+  "title": "ManifestDef",
+  "type": "object"
+}

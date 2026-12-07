@@ -1,0 +1,39 @@
+# Base view: all lecture PDFs in the local (Dropbox) folder - the whole term, every lecture.
+# One row = one file; lecture_no from the file name ('第N回…'), NULL for files of no lecture.
+# Read-only. Which lectures are published is decided by the derived view published_materials.
+version: 1
+view: fs_materials
+description: Local lecture material files (all lectures)
+schema:
+  columns:
+    relative_path: {type: string, nullable: false}
+    lecture_no:    {type: integer, nullable: true}
+    title:         {type: string, nullable: false}
+    filename:      {type: string, nullable: false}
+    file_path:     {type: path,   nullable: false}
+    size:          {type: integer, nullable: false}
+    modified:      {type: datetime, nullable: false}   # file modification time (UTC); "latest" PDF of a lecture
+    sha256:        {type: sha256, nullable: false}
+  primary_key: [relative_path]
+capabilities: [read]
+scope: {kind: fixed, id: math2_materials}
+read:
+  driver: filesystem            # short form -> steps: [scan_files]
+  root: '${MATERIALS_ROOT}'
+  recursive: false
+  # PDFs only (user decision 2026-12-07): videos (narrated .pptx) are skipped - every video has a
+  # corresponding PDF, and CLE gets PDFs only
+  include: ['*.pdf']
+  exclude: ['~$*', '*.tmp', '.*']
+  online_only: hydrate          # explicit: Dropbox online-only PDFs are downloaded to hash them
+  transform:
+    sql: |
+      SELECT relative_path,
+             CAST(regex_extract(name, :LECTURE_FILE_REGEX) AS INTEGER) AS lecture_no,
+             stem AS title, name AS filename, absolute_path AS file_path,
+             size_bytes AS size, mtime AS modified, sha256
+      FROM rows
+  completeness: {required: true}
+  # delta acquisition (design §7.2): a PDF whose size and modification time are unchanged keeps its
+  # recorded hash - not re-hashed, not downloaded again (online-only stays in the cloud)
+  delta: {method: stat}

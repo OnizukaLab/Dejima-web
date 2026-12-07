@@ -1,0 +1,14 @@
+version: 1
+flow: catalog_to_library
+sources: [book_catalog]
+target: library_books
+mapping:
+  sql: |
+    SELECT isbn, title, dround(dmul(price, :tax_rate), 0) AS price_jpy
+    FROM book_catalog
+  params: {tax_rate: '1.1'}
+  key: [isbn]
+  managed_columns: [title, price_jpy]
+policy:
+  insert: approve
+  update: approve

@@ -1,0 +1,31 @@
+# Base view: the gradable items of the CLE gradebook with their maximum points (最高点), from the gradebook's
+# list view. No personal data. final_grades uses it to convert exercise scores to 100 points.
+version: 1
+view: cle_gradable_items
+description: Gradable items of the CLE course and their maximum points
+schema:
+  columns:
+    assessment_id:    {type: string,  nullable: false}
+    assessment_title: {type: string,  nullable: false}
+    max_points:       {type: decimal, nullable: true}
+  primary_key: [assessment_id]
+capabilities: [read]
+scope: {kind: fixed, id: '${CLE_COURSE_ID}:gradable-items'}
+manifest: cle
+read:
+  driver: browser
+  steps:
+    - {op: navigate, page_ref: cle.grades_list}
+    - {op: assert_scope, ref: cle.course_identity}
+    - {op: extract_rows, ref: cle.grades.items, into: items}
+    - {op: extract_rows, ref: cle.grades.items_header, into: hdr}
+  transform:
+    sql: |
+      SELECT column_id AS assessment_id, title AS assessment_title, dec(max_points) AS max_points FROM items
+  completeness:
+    required: true
+    checks:
+      - sql: SELECT 1 FROM (SELECT COUNT(*) AS n FROM hdr WHERE label = '最高点') WHERE n <> 1
+        message: the third column of the gradable-item list is not 最高点
+      - sql: SELECT column_id FROM items GROUP BY column_id HAVING COUNT(*) > 1
+        message: the same gradable item appears twice

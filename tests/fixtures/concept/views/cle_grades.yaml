@@ -1,0 +1,33 @@
+# CLE gradebook (read-only), normalised to long form (student, assessment).
+# ASSUMPTION (unverified): wide grid with one column per assessment; status in a data attribute.
+version: 1
+view: cle_grades
+description: Exercise scores from the CLE gradebook
+schema:
+  columns:
+    student_id:    {type: string,  nullable: false}
+    assessment_id: {type: string,  nullable: false}
+    score:         {type: decimal, nullable: true}
+    max_score:     {type: decimal, nullable: true}
+    status:        {type: string,  nullable: false}   # graded | needs_grading | not_submitted | exempt | ...
+  primary_key: [student_id, assessment_id]
+capabilities: [read]
+scope: {kind: fixed, id: '${CLE_COURSE_ID}:gradebook'}
+manifest: cle
+read:
+  driver: browser
+  steps:
+    - {op: navigate, page_ref: cle.grades}
+    - {op: assert_scope, ref: cle.course_identity}
+    - {op: extract_rows, ref: cle.grades.rows, into: grid}
+  # unpivot wide -> long; unknown/ungraded is NULL, never 0
+  transform:
+    sql: |
+      SELECT student_id, 'A1' AS assessment_id,
+             CASE WHEN a1_status = 'graded' THEN dec(a1_score) END AS score,
+             NULL AS max_score, a1_status AS status
+      FROM grid
+      UNION ALL
+      SELECT student_id, 'A2', CASE WHEN a2_status = 'graded' THEN dec(a2_score) END, NULL, a2_status
+      FROM grid
+  completeness: {required: true}

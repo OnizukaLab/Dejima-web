@@ -1,0 +1,26 @@
+# Derived view: the exercise columns of the CLE gradebook ("第N回 演習課題"). No personal data.
+# Used by final_grades as a broadcast input: a new / removed exercise changes every student's grade.
+version: 1
+view: exercise_columns
+description: Exercise columns of the CLE gradebook
+schema:
+  columns:
+    assessment_id:    {type: string, nullable: false}
+    assessment_title: {type: string, nullable: false}
+    max_points:       {type: decimal, nullable: true}   # 最高点 from the gradable-item list
+  primary_key: [assessment_id]
+capabilities: [read]
+scope: {kind: fixed, id: '${CLE_COURSE_ID}:exercise-columns'}
+safety: {sensitive: true}   # derived from a sensitive view (rule); its own rows hold no personal data
+read:
+  driver: view
+  steps:
+    - {op: read_view, view: cle_grades, into: g}
+    - {op: read_view, view: cle_gradable_items, into: it}
+  transform:
+    sql: |
+      SELECT c.assessment_id, c.assessment_title, it.max_points
+      FROM (SELECT assessment_id, MIN(assessment_title) AS assessment_title
+            FROM g WHERE regex_match(assessment_title, '^(?:第)?\d+(?:回)? 演習課題$') = 1
+            GROUP BY assessment_id) c
+      LEFT JOIN it ON it.assessment_id = c.assessment_id

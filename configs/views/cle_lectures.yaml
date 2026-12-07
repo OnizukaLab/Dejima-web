@@ -1,0 +1,37 @@
+# Lecture documents of the CLE course outline ("第N回 講義資料" Ultra Documents). Read-only helper view:
+# it tells the fs_to_cle flow which CLE document a local file of lecture N belongs to.
+version: 1
+view: cle_lectures
+description: Lecture documents in the CLE course outline
+schema:
+  columns:
+    document_id: {type: string,  nullable: false}
+    lecture_no:  {type: integer, nullable: false}
+    title:       {type: string,  nullable: false}
+    visibility:  {type: string,  nullable: true}
+  primary_key: [document_id]
+capabilities: [read]
+scope: {kind: fixed, id: '${CLE_COURSE_ID}:outline'}
+manifest: cle
+read:
+  driver: browser
+  steps:
+    - {op: navigate, page_ref: cle.outline}
+    - {op: assert_scope, ref: cle.course_identity}
+    - {op: extract_rows, ref: cle.outline.items, into: items}
+  transform:
+    sql: |
+      SELECT content_id AS document_id,
+             CAST(regex_extract(title, :LECTURE_TITLE_REGEX) AS INTEGER) AS lecture_no,
+             title, visibility
+      FROM items
+      WHERE kind = 'document' AND regex_match(title, :LECTURE_TITLE_REGEX) = 1
+  completeness:
+    required: true
+    checks:
+      - sql: SELECT 1 FROM items WHERE kind = 'document' AND (url IS NULL OR title IS NULL)
+        message: document item without link
+      # a title pattern that matches nothing must not look like "no lectures" (observed 2026-12-07:
+      # real titles are '8 講義資料', not '第8回 講義資料')
+      - sql: SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM items WHERE kind = 'document' AND regex_match(title, :LECTURE_TITLE_REGEX) = 1)
+        message: no lecture document matches LECTURE_TITLE_REGEX

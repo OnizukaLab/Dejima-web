@@ -1,0 +1,35 @@
+# TEST-ONLY grading rule (sum of A1+A2). NOT the real grading formula, which has not been provided/approved.
+version: 1
+flow: cle_to_koan
+description: Register grades computed from CLE exercise scores (TEST ONLY formula)
+sources: [cle_grades]
+target: koan_grades
+mapping:
+  sql: |
+    SELECT student_id, :course_id AS course_id, dsum(score) AS grade
+    FROM cle_grades
+    WHERE assessment_id IN ('A1', 'A2')
+    GROUP BY student_id
+    HAVING COUNT(DISTINCT assessment_id) = 2
+       AND COUNT(score) = 2
+       AND SUM(CASE WHEN status = 'graded' THEN 1 ELSE 0 END) = 2
+  holds:
+    sql: |
+      SELECT student_id, :course_id AS course_id,
+             'not all of A1/A2 graded: ' || group_concat(assessment_id || '=' || status, ', ') AS reason
+      FROM cle_grades
+      WHERE assessment_id IN ('A1', 'A2')
+      GROUP BY student_id
+      HAVING NOT (COUNT(DISTINCT assessment_id) = 2 AND COUNT(score) = 2
+                  AND SUM(CASE WHEN status = 'graded' THEN 1 ELSE 0 END) = 2)
+  params: {course_id: '${KOAN_COURSE_ID}'}
+  key: [course_id, student_id]
+  managed_columns: [grade]
+policy:
+  direction: forward
+  insert: never
+  update: approve
+  delete: never
+  conflict: stop
+  on_target_change: keep
+  production_enabled: false

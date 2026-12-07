@@ -1,0 +1,32 @@
+# Register final grades in KOAN: final_grades (derived view holding the grading formula) -> koan_grades.
+# Incremental (design §7.5): only students whose final grade changed since the last propagation are
+# written; a student without a computable grade is held (hold_reason of final_grades). Grades outside
+# KOAN's accepted values (koan_grades.grade pattern) are held, never adjusted.
+# Up to 一時保存 only: finalizing (確定) is forbidden in the manifest. production_enabled: true since the
+# user approved 一時保存 of the interim grades (2026-12-07).
+version: 1
+flow: cle_to_koan
+description: Register grades (100-point conversion in final_grades) in KOAN, up to 一時保存
+sources: [final_grades]
+target: koan_grades
+mapping:
+  sql: |
+    SELECT student_id, :course_id AS course_id, grade
+    FROM final_grades WHERE hold_reason IS NULL
+  holds:
+    sql: |
+      SELECT student_id, :course_id AS course_id, hold_reason AS reason
+      FROM final_grades WHERE hold_reason IS NOT NULL
+  params: {course_id: '${KOAN_COURSE_ID}'}
+  key: [course_id, student_id]
+  managed_columns: [grade]
+  incremental: {partition_by: {final_grades: student_id}, output: student_id}
+policy:
+  direction: forward
+  propagation: delta
+  insert: never
+  update: approve
+  delete: never
+  conflict: stop
+  on_target_change: keep
+  production_enabled: true   # approved by the user 2026-12-07 for 一時保存 (plan P20261207T101957-0299f9: 61 updates, 32 holds)

@@ -1,0 +1,38 @@
+# KOAN grade entry for one course (production-gated). Only draft save is ever used; finalize is forbidden.
+version: 1
+view: koan_grades
+description: Grades registered in KOAN
+schema:
+  columns:
+    student_id:          {type: string, nullable: false}
+    course_id:           {type: string, nullable: false}
+    grade:               {type: string, nullable: true, compare: {strip: true}}
+    registration_status: {type: string, nullable: false}   # unregistered | draft | confirmed (assumed)
+  primary_key: [course_id, student_id]
+capabilities: [read, update]
+scope: {kind: fixed, id: '${KOAN_COURSE_SCOPE}'}
+manifest: koan
+safety: {production_gate: true}
+read:
+  driver: browser
+  steps:
+    - {op: navigate, page_ref: koan.grades}
+    - {op: assert_scope, ref: koan.course_identity}
+    - {op: extract_rows, ref: koan.grades.rows, into: rows}
+  transform:
+    sql: |
+      SELECT student_id, :KOAN_COURSE_ID AS course_id, NULLIF(TRIM(grade), '') AS grade,
+             status AS registration_status
+      FROM rows
+  completeness: {required: true}
+write:
+  update:
+    guard: {column: registration_status, in: [unregistered, draft]}
+    steps:
+      - {op: navigate, page_ref: koan.grades}
+      - {op: assert_scope, ref: koan.course_identity}
+      - {op: assert_visible, locator_ref: koan.grades.cell_by_student_id, args: {student_id: key.student_id}}
+      - {op: fill, locator_ref: koan.grades.cell_by_student_id, bind: new.grade, args: {student_id: key.student_id}}
+      - {op: click, locator_ref: koan.grades.save_draft}
+      - {op: wait_visible, locator_ref: koan.grades.saved_notice}
+    verify: readback

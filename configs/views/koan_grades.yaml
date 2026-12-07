@@ -1,0 +1,85 @@
+# KOAN grade entry for one course. PERSONAL DATA (sensitive) and production-gated.
+# Survey 2026-12-06: portal menu 成績登録 -> course list (iframe) -> grade-entry form (iframe).
+# Rows are matched by 学籍番号 (hidden gakuNo<N>) and the row number N of inputHyoka<N>.
+# Writes are BLOCKED: the save / check screen has not been surveyed. Finalisation is never defined.
+version: 1
+view: koan_grades
+description: Grades in the KOAN grade-entry form
+schema:
+  columns:
+    student_id:          {type: string, nullable: false}
+    course_id:           {type: string, nullable: false}
+    # accepted input inferred from the on-screen legend and maxlength=3 (UNCONFIRMED): 0-100, N, X
+    grade:               {type: string, nullable: true, compare: {strip: true}, pattern: '100|[1-9]?[0-9]|N|X'}
+    registration_status: {type: string, nullable: false}   # unregistered | draft | locked
+  primary_key: [course_id, student_id]
+capabilities: [read, update]
+scope: {kind: fixed, id: 'koan:${KOAN_YEAR}:${KOAN_TIMETABLE_CODE}'}
+manifest: koan
+safety: {production_gate: true, sensitive: true}
+read:
+  driver: browser
+  steps:
+    - {op: navigate, page_ref: koan.portal}
+    - {op: follow, locator_ref: koan.menu.grade_entry}
+    - {op: follow, locator_ref: koan.course_link}
+    - {op: assert_scope, ref: koan.scope.year}
+    - {op: assert_scope, ref: koan.scope.code}
+    - {op: extract_rows, ref: koan.grades.inputs, into: inputs}
+    - {op: extract_rows, ref: koan.grades.ids, into: ids}
+    - {op: extract_rows, ref: koan.grades.saved, into: saved}
+    - {op: extract_rows, ref: koan.grades.finalize_flags, into: flags}
+    - {op: extract_rows, ref: koan.grades.display, into: display}
+  transform:
+    sql: |
+      SELECT h.student_id, :KOAN_COURSE_ID AS course_id, NULLIF(TRIM(i.grade), '') AS grade,
+             CASE WHEN i.disabled = 'disabled' OR i.readonly = 'readonly' OR f.checked = 'checked' THEN 'locked'
+                  WHEN TRIM(COALESCE(s.saved, '')) <> '' THEN 'draft'
+                  ELSE 'unregistered' END AS registration_status
+      FROM inputs i
+      JOIN ids h ON h.row_no = i.row_no
+      LEFT JOIN saved s ON s.row_no = i.row_no
+      LEFT JOIN flags f ON f.row_no = i.row_no
+  completeness:
+    required: true
+    checks:
+      - sql: SELECT 1 FROM display WHERE value <> '9999'
+        message: 'display count is not 全員 (9999): the form may be paged'
+      - sql: SELECT 1 FROM (SELECT COUNT(*) AS n FROM display) WHERE n <> 1
+        message: display-count selector not found exactly once
+      - sql: SELECT row_no FROM inputs WHERE row_no NOT IN (SELECT row_no FROM ids WHERE row_no IS NOT NULL)
+        message: grade input without a student id
+      - sql: SELECT row_no FROM inputs GROUP BY row_no HAVING COUNT(*) > 1
+        message: duplicate grade input row number
+write:
+  update:
+    guard: {column: registration_status, in: [unregistered, draft]}
+    steps:
+      - {op: navigate, page_ref: koan.portal}
+      - {op: follow, locator_ref: koan.menu.grade_entry}
+      - {op: follow, locator_ref: koan.course_link}
+      - {op: assert_scope, ref: koan.scope.year}
+      - {op: assert_scope, ref: koan.scope.code}
+      - {op: fill, locator_ref: koan.grades.input_by_student, bind: new.grade, args: {student_id: key.student_id}}
+      - {op: click, locator_ref: koan.grades.to_check_screen}
+      - {op: assert_unique, locator_ref: koan.check.temporary_save_selected}
+      - {op: click, locator_ref: koan.check.save}
+    verify: readback
+  # Screen-level save (design §9.5): KOAN's grade form shows every student of the course on one screen and
+  # saves them together through the check screen (保存・登録内容チェック画面へ -> 上記内容で一時保存または確定 with
+  # 一時保存 selected). The changed rows are filled in, then saved once (one precondition read, one save, one
+  # readback). Up to 一時保存 only: the save is refused unless the 一時保存 radio is the selected one.
+  update_batch:
+    max_rows: 300
+    steps:
+      - {op: navigate, page_ref: koan.portal}
+      - {op: follow, locator_ref: koan.menu.grade_entry}
+      - {op: follow, locator_ref: koan.course_link}
+      - {op: assert_scope, ref: koan.scope.year}
+      - {op: assert_scope, ref: koan.scope.code}
+      - op: for_each_op
+        steps:
+          - {op: fill, locator_ref: koan.grades.input_by_student, bind: new.grade, args: {student_id: key.student_id}}
+      - {op: click, locator_ref: koan.grades.to_check_screen}
+      - {op: assert_unique, locator_ref: koan.check.temporary_save_selected}
+      - {op: click, locator_ref: koan.check.save}

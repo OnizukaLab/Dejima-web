@@ -1,0 +1,46 @@
+# CLE gradebook (read-only), long form (student, assessment). PERSONAL DATA: sensitive.
+# Survey 2026-12-06: grid view, vertically virtualised; one score cell per (student, column).
+# A score counts only if the cell's status icon says 採点済 AND the cell shows a number; everything
+# else (including "-") is 'unknown' and is never treated as 0.
+version: 1
+view: cle_grades
+description: Exercise scores from the CLE gradebook grid
+schema:
+  columns:
+    student_id:       {type: string,  nullable: false}
+    assessment_id:    {type: string,  nullable: false}
+    assessment_title: {type: string,  nullable: false}
+    score:            {type: decimal, nullable: true}
+    status:           {type: string,  nullable: false}   # graded | unknown
+  primary_key: [student_id, assessment_id]
+capabilities: [read]
+scope: {kind: fixed, id: '${CLE_COURSE_ID}:gradebook'}
+manifest: cle
+safety: {sensitive: true}
+read:
+  driver: browser
+  steps:
+    - {op: navigate, page_ref: cle.grades_grid}
+    - {op: assert_scope, ref: cle.course_identity}
+    - {op: extract_rows, ref: cle.grades.headers, into: cols}
+    - {op: extract_rows, ref: cle.grades.cells, into: cells}
+  transform:
+    sql: |
+      WITH c AS (SELECT column_id, MIN(title) AS title FROM cols GROUP BY column_id)
+      SELECT x.student_id, x.column_id AS assessment_id, c.title AS assessment_title,
+             CASE WHEN x.state = 'graded' AND x.score IS NOT NULL THEN dec(x.score) END AS score,
+             CASE WHEN x.state = 'graded' AND x.score IS NOT NULL THEN 'graded' ELSE 'unknown' END AS status
+      FROM cells x JOIN c ON c.column_id = x.column_id
+  completeness:
+    required: true
+    checks:
+      - sql: SELECT column_id FROM cols GROUP BY column_id HAVING COUNT(DISTINCT title) > 1
+        message: a gradebook column has two different titles
+      - sql: SELECT DISTINCT column_id FROM cells WHERE column_id NOT IN (SELECT column_id FROM cols)
+        message: score cell for a column without header
+      - sql: |
+          SELECT student_id FROM cells GROUP BY student_id
+          HAVING COUNT(DISTINCT column_id) <> (SELECT COUNT(DISTINCT column_id) FROM cols)
+        message: a student row does not have a cell for every column (horizontal virtualisation?)
+      - sql: SELECT student_id FROM cells GROUP BY student_id HAVING COUNT(DISTINCT row_index) > 1
+        message: the same student appears in two rows

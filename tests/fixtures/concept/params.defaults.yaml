@@ -1,0 +1,5 @@
+# Shared, NON-SECRET defaults. Local overrides: %LOCALAPPDATA%\dejima\params.yaml, env DEJIMA_PARAM_<NAME>.
+# Never put credentials, student data or unpublished course scopes here.
+# MATERIALS_ROOT: set by the tests (a temporary folder)
+CLE_COURSE_ID: '_238207_1'
+# KOAN_COURSE_SCOPE / KOAN_COURSE_ID: unconfirmed -> set locally after discovery (views stay blocked until then)

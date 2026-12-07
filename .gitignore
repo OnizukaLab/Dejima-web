@@ -1,0 +1,19 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+*.db
+*.sqlite
+.venv/
+venv/
+# runtime state must live in %LOCALAPPDATA%\dejima, never here
+state/
+plans/
+browser-profile/
+params.yaml
+*.local.yaml
+logs/
+*.log
+.env
+.env.*
+discovery/
+*.sqlite3

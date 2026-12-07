@@ -1,0 +1,22 @@
+# Locator manifest for KOAN. Phase 5 discovery has NOT been done: everything is unresolved.
+version: 1
+manifest: koan
+allowed_origins: ['https://koan.osaka-u.ac.jp']
+pages:
+  koan.grades: {url: 'https://koan.osaka-u.ac.jp/campusweb/campusportal.do?page=main&tabId=si', status: unresolved,
+                note: 'portal top; the grade-entry page for the course is not yet identified'}
+locators:
+  koan.course_identity:          {kind: scope, testid: 'TODO course scope', text_regex: '${KOAN_COURSE_SCOPE}', status: unresolved}
+  koan.grades.cell_by_student_id: {label: 'TODO grade {student_id}', params: [student_id], status: unresolved}
+  koan.grades.save_draft:        {role: button, name: 'TODO save draft', status: unresolved}
+  koan.grades.saved_notice:      {role: status, status: unresolved}
+  koan.grades.finalize:          {role: button, name: 'TODO finalize', forbidden: true, status: unresolved,
+                                  note: 'grade finalisation must never be automated'}
+tables:
+  koan.grades.rows:
+    status: unresolved
+    row: {css: '[data-dejima="grade-row"]'}
+    columns:
+      student_id: {attr: data-student-id}
+      grade:      {locator: {css: 'input'}, attr: value, optional: true}
+      status:     {locator: {css: '[data-dejima="status"]'}}

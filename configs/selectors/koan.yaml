@@ -1,0 +1,87 @@
+# Locator manifest for KOAN grade entry, from the read-only structure survey of 2026-12-06
+# (docs/ui-discovery.md). The grade-entry form lives in a same-origin iframe reached through the portal
+# menu. Read path resolved. Check screen surveyed 2026-12-07 (structure only, form unchanged, nothing saved):
+# the form's "保存・登録内容チェック画面へ" leads to a check screen whose single button "上記内容で一時保存または確定"
+# saves OR FINALISES depending on the radio registrationMethod (1 = 一時保存, default; 7 = 確定). The screen
+# after that button is not observed: the write is verified by reading the form back.
+# Finalisation (individual finalize checkbox, any 確定 button) is forbidden.
+version: 1
+manifest: koan
+allowed_origins: ['https://koan.osaka-u.ac.jp']
+transit_origins: ['https://ou-idp.auth.osaka-u.ac.jp']   # SSO identity provider
+login:   # automatic sign-in (D35); structure surveyed 2026-12-07 on the logged-out pages, no credentials entered;
+         # KOAN redirects to the IdP directly (not yet observed with an expired session)
+  credential: ou-idp            # dejima credentials set --name ou-idp (Windows Credential Manager)
+  form_origin: 'https://ou-idp.auth.osaka-u.ac.jp'
+  username: {css: '#USER_ID'}           # label 大阪大学個人ID
+  password: {css: '#USER_PASSWORD'}
+  submit: {css: 'input[name="cmdForm.Submit"]'}
+  timeout_s: 60
+pages:
+  koan.portal: {url: 'https://koan.osaka-u.ac.jp/campusweb/campusportal.do?page=main&tabId=si',
+                note: 'SSO may bounce through ou-idp.auth.osaka-u.ac.jp; if the session expired, automatic sign-in (login) or --login applies'}
+locators:
+  koan.menu.grade_entry: {kind: navigation, text: '成績登録'}
+  koan.course_link:      {kind: navigation, frame: 'iframe', role: link, name: '${KOAN_TIMETABLE_CODE}'}
+  # the grade form carries the course in its download form (2026-12-07: ObservationForm has empty copies)
+  koan.scope.year:       {kind: scope, frame: 'iframe', css: 'form[name="downloadForm"] input[type=hidden][name="nendo"]', attr: value,
+                          text_regex: '^${KOAN_YEAR}$'}
+  koan.scope.code:       {kind: scope, frame: 'iframe', css: 'form[name="downloadForm"] input[type=hidden][name="jikanwariCd"]', attr: value,
+                          text_regex: '^${KOAN_TIMETABLE_CODE}$'}
+  # --- write side ---
+  koan.grades.input_by_student:   # innermost row holding the hidden gakuNo<N> (the table is nested in a layout
+    # row): unique and the same row number <N> for all 93 students (2026-12-07)
+    frame: 'iframe'
+    css: 'tr:not(:has(tr)):has(input[type=hidden][name^="gakuNo"][value="{student_id}"]) input[type=text][name^="inputHyoka"]'
+    params: [student_id]
+  koan.grades.to_check_screen:    # onclick callBlocCheckFunc(); no dialog observed with an unchanged form
+    {frame: 'iframe', css: 'input[type=button][value="保存・登録内容チェック画面へ"]'}
+  koan.check.temporary_save_selected:   # guard: the 一時保存 radio is the selected one
+    {frame: 'iframe', css: 'input[type=radio][name="registrationMethod"][value="1"]:checked'}
+  koan.check.save:                # onclick callBlockUpdate(); saves or FINALISES per registrationMethod
+    frame: 'iframe'
+    css: 'input[type=button][value="上記内容で一時保存または確定"]'
+    dialog: {accept: '一時保存', reject: '確定'}   # a confirmation is accepted only if it speaks of 一時保存 and never of 確定
+    note: 'the confirmation (if any) is not observed: any other message cancels the click'
+  koan.check.finalize_method:
+    {frame: 'iframe', css: 'input[type=radio][name="registrationMethod"][value="7"]', forbidden: true,
+     note: '確定 on the check screen: never selected'}
+  koan.grades.individual_finalize:
+    {frame: 'iframe', css: 'input[type=checkbox][name^="kobetsuKakuteiFlg"]', forbidden: true,
+     note: '個別確定: finalisation must never be automated'}
+  koan.grades.finalize: {frame: 'iframe', role: button, name: '確定', exact: false, forbidden: true,
+                         note: 'grade finalisation must never be automated'}
+  koan.grades.clear:    {frame: 'iframe', role: button, name: 'ク リ ア', forbidden: true, note: 'resets the whole form'}
+tables:
+  koan.grades.inputs:
+    frame: 'iframe'
+    ready: {css: 'input[type=text][name^="inputHyoka"]'}
+    row: {css: 'input[type=text][name^="inputHyoka"]'}
+    columns:
+      row_no:   {attr: name, regex: '^inputHyoka(\d+)$'}
+      grade:    {input_value: true}
+      disabled: {attr: disabled, classify: {disabled: '.*'}, default: enabled}
+      readonly: {attr: readonly, classify: {readonly: '.*'}, default: writable}
+  koan.grades.ids:
+    frame: 'iframe'
+    row: {css: 'input[type=hidden][name^="gakuNo"]'}
+    columns:
+      row_no:     {attr: name, regex: '^gakuNo(\d+)$', optional: true}   # the un-numbered gakuNo -> NULL
+      student_id: {attr: value}
+  koan.grades.saved:
+    frame: 'iframe'
+    row: {css: 'input[type=hidden][name^="backuphyoka"]'}
+    columns:
+      row_no: {attr: name, regex: '^backuphyoka(\d+)$'}
+      saved:  {attr: value}
+  koan.grades.finalize_flags:
+    frame: 'iframe'
+    row: {css: 'input[type=checkbox][name^="kobetsuKakuteiFlg"]'}
+    columns:
+      row_no:  {attr: name, regex: '^kobetsuKakuteiFlg(\d+)$'}
+      checked: {attr: checked, classify: {checked: '.*'}, default: unchecked}
+  koan.grades.display:
+    frame: 'iframe'
+    row: {css: 'select[name="_displayCount"]'}
+    columns:
+      value: {input_value: true}

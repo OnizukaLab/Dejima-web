@@ -1,0 +1,33 @@
+# Publish lecture PDFs to CLE: published_materials (derived view: lectures up to LECTURE_UP_TO, newest
+# PDF each) -> cle_lecture_docs (one document "N 講義資料" per lecture, visible to students, created
+# at the top of the course content). The folder is the master.
+# Incremental (user decision 2026-12-07): only the change of published_materials since the last
+# propagation is written. `dejima init-delta --flow fs_to_cle` records the lectures already in CLE;
+# raising LECTURE_UP_TO then adds exactly the new lecture; a newer PDF of a published lecture (or changed
+# content of the same file) becomes exactly one update (replace the PDF).
+version: 1
+flow: fs_to_cle
+description: Create the CLE lecture document of each newly published lecture
+sources: [published_materials]
+target: cle_lecture_docs
+mapping:
+  sql: |
+    SELECT lecture_no,
+           CAST(lecture_no AS TEXT) || ' 講義資料' AS title,
+           filename, 'VISIBLE' AS visibility, sha256, file_path
+    FROM published_materials
+  key: [lecture_no]
+  managed_columns: [title, filename, sha256]
+  # visibility is not synchronized (user decision 2026-12-07): a new document is made visible by the insert
+  # steps; the visibility of an existing document (e.g. conditional release) is never changed or compared
+  payload_columns: [file_path, visibility]
+  incremental: {partition_by: {published_materials: lecture_no}, output: lecture_no}
+policy:
+  direction: forward
+  propagation: delta
+  insert: approve
+  update: approve     # a new version / changed content of a published lecture's PDF (target update BLOCKED until surveyed)
+  delete: never
+  conflict: stop
+  on_target_change: overwrite   # the folder is the master (user decision 2026-12-07, D36): a pending lecture whose CLE
+                                # document differs (also with no sync history, e.g. lecture 6 after init-delta) is updated

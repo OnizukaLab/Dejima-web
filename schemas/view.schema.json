@@ -1,0 +1,1157 @@
+{
+  "$defs": {
+    "BatchDef": {
+      "additionalProperties": false,
+      "description": "Screen-level save (design §9.5): fill the rows of all approved updates, save once, read back once.",
+      "properties": {
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        },
+        "max_rows": {
+          "default": 500,
+          "exclusiveMinimum": 0,
+          "title": "Max Rows",
+          "type": "integer"
+        },
+        "verify": {
+          "const": "readback",
+          "default": "readback",
+          "title": "Verify",
+          "type": "string"
+        }
+      },
+      "required": [
+        "steps"
+      ],
+      "title": "BatchDef",
+      "type": "object"
+    },
+    "CaptureDef": {
+      "additionalProperties": false,
+      "description": "A value observed right after a stage (e.g. the id of the item it created), kept in the stage\njournal and available to later stages / recovery as ``cap.<name>``.",
+      "properties": {
+        "from": {
+          "const": "url",
+          "title": "From",
+          "type": "string"
+        },
+        "pattern": {
+          "title": "Pattern",
+          "type": "string"
+        },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "from",
+        "pattern"
+      ],
+      "title": "CaptureDef",
+      "type": "object"
+    },
+    "CheckDef": {
+      "additionalProperties": false,
+      "properties": {
+        "sql": {
+          "title": "Sql",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sql",
+        "message"
+      ],
+      "title": "CheckDef",
+      "type": "object"
+    },
+    "ClaimDef": {
+      "additionalProperties": false,
+      "properties": {
+        "match": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Match",
+          "type": "array"
+        },
+        "adopt_match": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Adopt Match",
+          "type": "array"
+        }
+      },
+      "required": [
+        "match"
+      ],
+      "title": "ClaimDef",
+      "type": "object"
+    },
+    "ColumnDef": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "nullable": {
+          "title": "Nullable",
+          "type": "boolean"
+        },
+        "compare": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CompareRules"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "description": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Description"
+        },
+        "pattern": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pattern"
+        }
+      },
+      "required": [
+        "type",
+        "nullable"
+      ],
+      "title": "ColumnDef",
+      "type": "object"
+    },
+    "CompareRules": {
+      "additionalProperties": false,
+      "properties": {
+        "strip": {
+          "default": false,
+          "title": "Strip",
+          "type": "boolean"
+        },
+        "collapse_ws": {
+          "default": false,
+          "title": "Collapse Ws",
+          "type": "boolean"
+        },
+        "casefold": {
+          "default": false,
+          "title": "Casefold",
+          "type": "boolean"
+        },
+        "nfkc": {
+          "default": false,
+          "title": "Nfkc",
+          "type": "boolean"
+        },
+        "newlines": {
+          "default": true,
+          "title": "Newlines",
+          "type": "boolean"
+        }
+      },
+      "title": "CompareRules",
+      "type": "object"
+    },
+    "CompletenessDef": {
+      "additionalProperties": false,
+      "properties": {
+        "required": {
+          "default": true,
+          "title": "Required",
+          "type": "boolean"
+        },
+        "min_rows": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min Rows"
+        },
+        "checks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CheckDef"
+          },
+          "title": "Checks",
+          "type": "array"
+        }
+      },
+      "title": "CompletenessDef",
+      "type": "object"
+    },
+    "DeltaDef": {
+      "additionalProperties": false,
+      "description": "How the change of a base view since its last materialization is obtained (design §7.2).",
+      "properties": {
+        "method": {
+          "default": "snapshot",
+          "enum": [
+            "snapshot",
+            "stat",
+            "changes",
+            "notify"
+          ],
+          "title": "Method",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Step"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "DeltaDef",
+      "type": "object"
+    },
+    "EmitDef": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "title": "From",
+          "type": "string"
+        }
+      },
+      "required": [
+        "from"
+      ],
+      "title": "EmitDef",
+      "type": "object"
+    },
+    "GuardDef": {
+      "additionalProperties": false,
+      "properties": {
+        "column": {
+          "title": "Column",
+          "type": "string"
+        },
+        "in": {
+          "items": {},
+          "title": "In",
+          "type": "array"
+        }
+      },
+      "required": [
+        "column",
+        "in"
+      ],
+      "title": "GuardDef",
+      "type": "object"
+    },
+    "IdentityDef": {
+      "additionalProperties": false,
+      "description": "The target cannot store our external key: core keeps a binding table.\n\nRaw rows read from the target are keyed by ``native_key``; the binding table\nmaps native key -> ``external_key``. ``recorded_columns`` are values the\ntarget cannot expose (e.g. a content hash); they are recorded at verified\nwrite time and reported with provenance ``asserted``.",
+      "properties": {
+        "external_key": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "External Key",
+          "type": "array"
+        },
+        "native_key": {
+          "title": "Native Key",
+          "type": "string"
+        },
+        "recorded_columns": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "title": "Recorded Columns",
+          "type": "array"
+        },
+        "claim": {
+          "$ref": "#/$defs/ClaimDef"
+        }
+      },
+      "required": [
+        "external_key",
+        "native_key",
+        "claim"
+      ],
+      "title": "IdentityDef",
+      "type": "object"
+    },
+    "IncrementalDef": {
+      "additionalProperties": false,
+      "description": "Partition locality of a derived view / mapping (design §7.3): output rows whose `output` column is v\ndepend only on the input rows whose partition column is v. '*' = a broadcast input (any change of it\nrecomputes everything).",
+      "properties": {
+        "partition_by": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "minProperties": 1,
+          "title": "Partition By",
+          "type": "object"
+        },
+        "output": {
+          "title": "Output",
+          "type": "string"
+        }
+      },
+      "required": [
+        "partition_by",
+        "output"
+      ],
+      "title": "IncrementalDef",
+      "type": "object"
+    },
+    "ReadDef": {
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "title": "Driver",
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        },
+        "emit": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "$ref": "#/$defs/EmitDef"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Emit"
+        },
+        "transform": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TransformDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "raw_types": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Raw Types"
+        },
+        "completeness": {
+          "$ref": "#/$defs/CompletenessDef",
+          "default": {
+            "required": true,
+            "min_rows": null,
+            "checks": []
+          }
+        },
+        "delta": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DeltaDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "driver",
+        "steps"
+      ],
+      "title": "ReadDef",
+      "type": "object"
+    },
+    "SafetyDef": {
+      "additionalProperties": false,
+      "properties": {
+        "production_gate": {
+          "default": false,
+          "title": "Production Gate",
+          "type": "boolean"
+        },
+        "sensitive": {
+          "default": false,
+          "title": "Sensitive",
+          "type": "boolean"
+        }
+      },
+      "title": "SafetyDef",
+      "type": "object"
+    },
+    "SchemaDef": {
+      "additionalProperties": false,
+      "properties": {
+        "columns": {
+          "additionalProperties": {
+            "$ref": "#/$defs/ColumnDef"
+          },
+          "title": "Columns",
+          "type": "object"
+        },
+        "primary_key": {
+          "items": {
+            "type": "string"
+          },
+          "minItems": 1,
+          "title": "Primary Key",
+          "type": "array"
+        }
+      },
+      "required": [
+        "columns",
+        "primary_key"
+      ],
+      "title": "SchemaDef",
+      "type": "object"
+    },
+    "ScopeDef": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "fixed",
+          "title": "Kind",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "id"
+      ],
+      "title": "ScopeDef",
+      "type": "object"
+    },
+    "StageDef": {
+      "additionalProperties": false,
+      "description": "One step of a multi-step logical write (design §9.2). Partial failure is recorded per stage;\nan interrupted write is resumed from the first unfinished stage or compensated (with approval).",
+      "properties": {
+        "name": {
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+          "title": "Name",
+          "type": "string"
+        },
+        "creates": {
+          "default": false,
+          "title": "Creates",
+          "type": "boolean"
+        },
+        "pre": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "title": "Pre",
+          "type": "array"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "minItems": 1,
+          "title": "Steps",
+          "type": "array"
+        },
+        "capture": {
+          "additionalProperties": {
+            "$ref": "#/$defs/CaptureDef"
+          },
+          "default": {},
+          "title": "Capture",
+          "type": "object"
+        },
+        "post": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "title": "Post",
+          "type": "array"
+        },
+        "enter": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "title": "Enter",
+          "type": "array"
+        },
+        "compensate": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "title": "Compensate",
+          "type": "array"
+        },
+        "retry": {
+          "default": "never",
+          "enum": [
+            "safe",
+            "never"
+          ],
+          "title": "Retry",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "steps"
+      ],
+      "title": "StageDef",
+      "type": "object"
+    },
+    "Step": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "title": "Op",
+          "type": "string"
+        },
+        "page_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Page Ref"
+        },
+        "locator_ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Locator Ref"
+        },
+        "ref": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ref"
+        },
+        "bind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Bind"
+        },
+        "args": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Args"
+        },
+        "into": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Into"
+        },
+        "timeout_ms": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Timeout Ms"
+        },
+        "root": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Root"
+        },
+        "recursive": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Recursive"
+        },
+        "include": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Include"
+        },
+        "exclude": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exclude"
+        },
+        "online_only": {
+          "anyOf": [
+            {
+              "enum": [
+                "fail",
+                "hydrate",
+                "skip"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Online Only"
+        },
+        "hash": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Hash"
+        },
+        "app": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "App"
+        },
+        "table": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Table"
+        },
+        "values": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Values"
+        },
+        "where": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Where"
+        },
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Path"
+        },
+        "encoding": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Encoding"
+        },
+        "expect_sha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expect Sha256"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
+        "url_column": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url Column"
+        },
+        "carry": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Carry"
+        },
+        "match": {
+          "anyOf": [
+            {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "type": "object"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Match"
+        },
+        "view": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "View"
+        },
+        "steps": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Step"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Steps"
+        }
+      },
+      "required": [
+        "op"
+      ],
+      "title": "Step",
+      "type": "object"
+    },
+    "TransformDef": {
+      "additionalProperties": false,
+      "properties": {
+        "sql": {
+          "title": "Sql",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sql"
+      ],
+      "title": "TransformDef",
+      "type": "object"
+    },
+    "WriteDef": {
+      "additionalProperties": false,
+      "properties": {
+        "driver": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Driver"
+        },
+        "insert": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteOpDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "update": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteOpDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "delete": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteOpDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "update_batch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BatchDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "WriteDef",
+      "type": "object"
+    },
+    "WriteOpDef": {
+      "additionalProperties": false,
+      "properties": {
+        "steps": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "title": "Steps",
+          "type": "array"
+        },
+        "stages": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/StageDef"
+          },
+          "title": "Stages",
+          "type": "array"
+        },
+        "verify": {
+          "const": "readback",
+          "default": "readback",
+          "title": "Verify",
+          "type": "string"
+        },
+        "guard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GuardDef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "title": "WriteOpDef",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "view": {
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+      "title": "View",
+      "type": "string"
+    },
+    "description": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Description"
+    },
+    "schema": {
+      "$ref": "#/$defs/SchemaDef"
+    },
+    "capabilities": {
+      "items": {
+        "enum": [
+          "read",
+          "insert",
+          "update",
+          "delete"
+        ],
+        "type": "string"
+      },
+      "title": "Capabilities",
+      "type": "array"
+    },
+    "scope": {
+      "$ref": "#/$defs/ScopeDef"
+    },
+    "manifest": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Manifest"
+    },
+    "identity": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IdentityDef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "read": {
+      "$ref": "#/$defs/ReadDef"
+    },
+    "incremental": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IncrementalDef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "write": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WriteDef"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "safety": {
+      "$ref": "#/$defs/SafetyDef",
+      "default": {
+        "production_gate": false,
+        "sensitive": false
+      }
+    }
+  },
+  "required": [
+    "version",
+    "view",
+    "schema",
+    "capabilities",
+    "scope",
+    "read"
+  ],
+  "title": "ViewDef",
+  "type": "object"
+}

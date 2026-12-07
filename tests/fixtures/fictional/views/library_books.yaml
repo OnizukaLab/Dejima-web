@@ -1,0 +1,22 @@
+# Fictional target app: a "library system" (mock driver, JSON store).
+version: 1
+view: library_books
+schema:
+  columns:
+    isbn: {type: string, nullable: false}
+    title: {type: string, nullable: false, compare: {strip: true}}
+    price_jpy: {type: decimal, nullable: true}
+  primary_key: [isbn]
+capabilities: [read, insert, update]
+scope: {kind: fixed, id: 'library:${LIBRARY_ID}'}
+read:
+  driver: mock
+  steps:
+    - {op: mock_select, app: '${LIBRARY_STORE}', table: books, into: rows}
+write:
+  insert:
+    steps:
+      - {op: mock_insert, app: '${LIBRARY_STORE}', table: books, values: {isbn: new.isbn, title: new.title, price_jpy: new.price_jpy}}
+  update:
+    steps:
+      - {op: mock_update, app: '${LIBRARY_STORE}', table: books, where: {isbn: key.isbn}, values: {title: new.title, price_jpy: new.price_jpy}}

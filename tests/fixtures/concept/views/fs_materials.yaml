@@ -1,0 +1,30 @@
+# Lecture materials in a local folder (read-only source). One file = one material item.
+version: 1
+view: fs_materials
+description: Local lecture material files
+schema:
+  columns:
+    relative_path: {type: string, nullable: false}
+    title:         {type: string, nullable: false}
+    filename:      {type: string, nullable: false}
+    file_path:     {type: path,   nullable: false}
+    size:          {type: integer, nullable: false}
+    sha256:        {type: sha256, nullable: false}
+  primary_key: [relative_path]
+capabilities: [read]
+scope: {kind: fixed, id: math2_materials}
+read:
+  driver: filesystem            # short form -> steps: [scan_files]
+  root: '${MATERIALS_ROOT}'
+  recursive: false
+  include: ['*.pdf', '*.pptx', '*.docx', '*.txt', '*.zip']
+  exclude: ['~$*', '*.tmp', '.*']
+  online_only: fail             # Dropbox online-only files are NOT downloaded implicitly
+  emit:
+    relative_path: {from: relative_path}
+    title:         {from: stem}
+    filename:      {from: name}
+    file_path:     {from: absolute_path}
+    size:          {from: size_bytes}
+    sha256:        {from: sha256}
+  completeness: {required: true}

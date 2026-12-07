@@ -1,0 +1,118 @@
+# Lecture documents of the CLE course outline with their PDF (one row = one lecture = one Ultra
+# Document "N 講義資料" holding one file block). Target of fs_to_cle.
+# Survey 2026-12-07: "作成 > ドキュメント" at the top of the outline creates a hidden, empty
+# document immediately (before saving); its title, file and visibility are then edited and saved.
+version: 1
+view: cle_lecture_docs
+description: CLE lecture documents with their PDF
+schema:
+  columns:
+    lecture_no:  {type: integer, nullable: false}  # external key, kept in the binding table
+    document_id: {type: string,  nullable: true}   # CLE content id (native key)
+    title:       {type: string,  nullable: false}
+    filename:    {type: string,  nullable: true}
+    visibility:  {type: string,  nullable: true}   # VISIBLE | HIDDEN | PARTIALLY_VISIBLE
+    sha256:      {type: sha256,  nullable: true}   # not observable in CLE -> recorded (asserted)
+    file_path:   {type: path,    nullable: true}   # write payload only
+  primary_key: [lecture_no]
+capabilities: [read, insert, update]
+scope: {kind: fixed, id: '${CLE_COURSE_ID}:lecture-docs'}
+manifest: cle
+identity:
+  external_key: [lecture_no]
+  native_key: document_id
+  recorded_columns: [sha256]
+  claim: {match: [title]}      # a document with the lecture's title is that lecture (never create a second)
+read:
+  driver: browser
+  steps:
+    - {op: navigate, page_ref: cle.outline}
+    - {op: assert_scope, ref: cle.course_identity}
+    - {op: extract_rows, ref: cle.outline.items, into: items}
+    - op: extract_each
+      ref: cle.document.files
+      source: items
+      url_column: url
+      match: {kind: '^document$', title: '${LECTURE_TITLE_REGEX}'}
+      carry: [content_id]
+      into: files
+  transform:
+    sql: |
+      SELECT i.content_id AS document_id, i.title, i.visibility,
+             (SELECT min(f.filename) FROM files f WHERE f.content_id = i.content_id) AS filename,
+             NULL AS file_path
+      FROM items i
+      WHERE i.kind = 'document' AND regex_match(i.title, :LECTURE_TITLE_REGEX) = 1
+  completeness:
+    required: true
+    checks:
+      - sql: SELECT content_id FROM files GROUP BY content_id HAVING COUNT(*) > 1
+        message: a lecture document holds more than one file
+      - sql: SELECT 1 FROM items WHERE kind = 'document' AND (url IS NULL OR title IS NULL)
+        message: document item without link
+write:
+  # Logical INSERT = two stages (design §9.2). The steps are those of the verified real insert of
+  # 2026-12-07; the split only records progress: "ドキュメント" creates a hidden empty document at once
+  # (stage create), the rest fills and publishes it (stage content).
+  insert:
+    stages:
+      - name: create
+        creates: true
+        steps:
+          - {op: navigate, page_ref: cle.outline}
+          - {op: assert_scope, ref: cle.course_identity}
+          - {op: click, locator_ref: cle.outline.add_at_top}       # "+" above the first item
+          - {op: click, locator_ref: cle.outline.add_menu.create}  # 作成
+          - {op: click, locator_ref: cle.create.document}          # ドキュメント: creates a hidden empty document
+          - {op: wait_visible, locator_ref: cle.document.title_edit}
+        capture:   # observed 2026-12-07: the editor URL is .../document/<new id>?view=content&state=new
+          document_id: {from: url, pattern: '/document/(_\d+_\d+)'}
+        compensate:   # delete the half-made document (only with `dejima compensate --op .. --approve ..`)
+          - {op: navigate, page_ref: cle.outline}
+          - {op: assert_scope, ref: cle.course_identity}
+          # never anything but this half-made document: the id captured at its creation, still hidden
+          # (the confirmation dialog does not name the document, so the menu is opened from this id only)
+          - {op: assert_unique, locator_ref: cle.outline.hidden_item, args: {document_id: cap.document_id}}
+          - {op: click, locator_ref: cle.outline.item_menu, args: {document_id: cap.document_id}}
+          - {op: click, locator_ref: cle.outline.item_delete}
+          - {op: click, locator_ref: cle.outline.delete_confirm}
+      - name: content
+        enter:     # resume only: a created, never-saved document opens in the editor by its id
+          - {op: navigate, page_ref: cle.document_editor, args: {document_id: cap.document_id}}
+          - {op: assert_scope, ref: cle.course_identity}
+          - {op: wait_visible, locator_ref: cle.document.title_edit}
+        steps:
+          - {op: click, locator_ref: cle.document.title_edit}
+          - {op: fill, locator_ref: cle.document.title_input, bind: new.title}
+          - {op: upload, locator_ref: cle.document.add_file_button, bind: new.file_path, expect_sha256: new.sha256}
+          - {op: wait_visible, locator_ref: cle.document.file_options_save, timeout_ms: 180000}  # upload finished
+          - {op: click, locator_ref: cle.document.file_options_save}      # keep the default display options
+          - {op: wait_visible, locator_ref: cle.document.file_block_by_name, args: {filename: new.filename}}
+          - {op: click, locator_ref: cle.document.visibility}
+          - {op: click, locator_ref: cle.document.visibility_visible}     # 学生に表示
+          - {op: click, locator_ref: cle.document.save}
+          - {op: wait_hidden, locator_ref: cle.document.save, timeout_ms: 60000}
+    verify: readback
+  # Logical UPDATE: replace the PDF of a published lecture (new version / changed content). Surveyed on a
+  # hidden test document 2026-12-07: delete the file block, upload the new file, save. Nothing is committed
+  # before the save, so an interruption leaves the document as it was (one stage). Title and visibility
+  # (e.g. a release condition) are not touched.
+  update:
+    stages:
+      - name: replace
+        pre:   # exactly the expected (single) file block is there
+          - {op: navigate, page_ref: cle.document_view, args: {document_id: old.document_id}}
+          - {op: assert_scope, ref: cle.course_identity}
+          - {op: assert_unique, locator_ref: cle.document.file_block_by_name, args: {filename: old.filename}}
+        steps:
+          - {op: click, locator_ref: cle.document.edit}
+          - {op: assert_unique, locator_ref: cle.document.delete_file_block}
+          - {op: click, locator_ref: cle.document.delete_file_block}
+          - {op: upload, locator_ref: cle.document.add_file_button, bind: new.file_path, expect_sha256: new.sha256}
+          - {op: wait_visible, locator_ref: cle.document.file_options_save, timeout_ms: 180000}
+          - {op: click, locator_ref: cle.document.file_options_save}
+          - {op: wait_visible, locator_ref: cle.document.file_block_by_name, args: {filename: new.filename}}
+          - {op: click, locator_ref: cle.document.save}
+          - {op: wait_hidden, locator_ref: cle.document.save, timeout_ms: 60000}
+        retry: safe   # not saved = nothing changed; saved = post (readback) settles it
+    verify: readback

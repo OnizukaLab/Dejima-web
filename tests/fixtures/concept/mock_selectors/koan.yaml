@@ -1,0 +1,18 @@
+version: 1
+manifest: koan
+allowed_origins: ['http://127.0.0.1']
+pages:
+  koan.grades: {url: '${MOCK_BASE}/koan/grades'}
+locators:
+  koan.course_identity:           {kind: scope, testid: 'course-scope', text_regex: '^${KOAN_COURSE_SCOPE}$'}
+  koan.grades.cell_by_student_id: {label: 'Grade {student_id}', params: [student_id]}
+  koan.grades.save_draft:         {role: button, name: 'Save draft'}
+  koan.grades.saved_notice:       {role: status}
+  koan.grades.finalize:           {role: button, name: 'Finalize', forbidden: true}
+tables:
+  koan.grades.rows:
+    row: {css: '[data-dejima="grade-row"]'}
+    columns:
+      student_id: {attr: data-student-id}
+      grade:      {locator: {css: 'input'}, attr: value, optional: true}
+      status:     {locator: {css: '[data-dejima="status"]'}}

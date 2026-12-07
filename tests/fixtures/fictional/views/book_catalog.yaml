@@ -1,0 +1,14 @@
+# Fictional source app: a CSV catalogue maintained by hand (read-only).
+version: 1
+view: book_catalog
+schema:
+  columns:
+    isbn: {type: string, nullable: false}
+    title: {type: string, nullable: false}
+    price: {type: decimal, nullable: true}
+  primary_key: [isbn]
+capabilities: [read]
+scope: {kind: fixed, id: catalogue}
+read:
+  driver: csv
+  path: '${CATALOG_CSV}'

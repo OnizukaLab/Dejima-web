@@ -1,0 +1,43 @@
+# Derived view over fs_materials: the lectures to publish, i.e. lectures up to ${LECTURE_UP_TO}
+# (the course's progress; user decision 2026-12-07), one row per lecture = its newest PDF
+# (modification time; the folder is the master, older versions are ignored).
+# Raising LECTURE_UP_TO (8 -> 9) adds one row; the delta flow fs_to_cle propagates exactly that row.
+version: 1
+view: published_materials
+description: Lecture PDFs to publish (lectures up to LECTURE_UP_TO, newest PDF per lecture)
+schema:
+  columns:
+    lecture_no:    {type: integer, nullable: false}
+    relative_path: {type: string, nullable: false}
+    filename:      {type: string, nullable: false}
+    file_path:     {type: path,   nullable: false}
+    modified:      {type: datetime, nullable: false}
+    sha256:        {type: sha256, nullable: false}
+  primary_key: [lecture_no]
+capabilities: [read]
+scope: {kind: fixed, id: math2_published}
+# incremental maintenance (design §7.3): the row of lecture N depends only on the files of lecture N
+incremental:
+  partition_by: {fs_materials: lecture_no}
+  output: lecture_no
+read:
+  driver: view
+  steps:
+    - {op: read_view, view: fs_materials, into: materials}
+  transform:
+    sql: |
+      WITH f AS (
+        SELECT * FROM materials
+        WHERE lecture_no IS NOT NULL AND lecture_no <= CAST(:LECTURE_UP_TO AS INTEGER)
+      )
+      SELECT lecture_no, relative_path, filename, file_path, modified, sha256
+      FROM f WHERE modified = (SELECT max(modified) FROM f g WHERE g.lecture_no = f.lecture_no)
+  completeness:
+    required: true
+    checks:
+      - sql: |
+          WITH f AS (SELECT * FROM materials
+                     WHERE lecture_no IS NOT NULL AND lecture_no <= CAST(:LECTURE_UP_TO AS INTEGER))
+          SELECT lecture_no FROM f WHERE modified = (SELECT max(modified) FROM f g WHERE g.lecture_no = f.lecture_no)
+          GROUP BY lecture_no HAVING COUNT(*) > 1
+        message: several newest PDFs of one lecture (same modification time) - keep one
