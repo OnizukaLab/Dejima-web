@@ -489,3 +489,17 @@ Goal: daily use of Dropbox folder -> CLE with one command, with deltas of data *
 - Full suite: **283 passed, 2 skipped** in 3470 s (2026-12-08, Windows 11, Python 3.12.10). Skips are environment-dependent (Windows credential store test, symlink permission).
 - New in v0.9: unit `test_query_delta.py` 30 passed; integration `test_sync.py` 16 passed (1166 s on its own).
 
+### 13.5 Daily operation on the real system (2026-12-08)
+- GNU make 4.4.1 installed (`winget install --id ezwinports.make`); `make validate`, `compile`, `status`, `plan-fs_to_cle`,
+  `fs_to_cle` run through the Makefile.
+- New parameter `NEW_LECTURE_VISIBILITY` (user decision 2026-12-08: lecture 10 is created hidden from students). The flow
+  mapping outputs it as the payload column `visibility`; the insert steps choose that option
+  (`cle.document.visibility_option`, the surveyed MUI options VISIBLE / HIDDEN). Visibility stays unsynchronized: existing
+  documents are never changed. Mock test `test_insert_new_lecture_hidden`.
+- `LECTURE_UP_TO` 9 -> 10 in `params.defaults.yaml`. `make plan-fs_to_cle`: published_materials query delta
+  (4 changed selections), flow mapping rebuilt (projection changed) with 9 keys unchanged: **one insert, lecture 10**.
+  `make fs_to_cle APPROVE=<hash>`: APPLIED, verified by readback (sha256 asserted), verify NOOP. Read back from CLE:
+  "10 講義資料" (lecture materials 10) `HIDDEN` with `第10回：6章.pdf`; lectures 1-9 unchanged (lecture 6 keeps its release
+  condition). `make fs_to_cle` again: NOOP (target not read), 0 pending keys.
+
+- Tests: `make test` 283 passed, 2 skipped, 1 failed (the algebraic-IVM unit test lacked the new mapping parameter); after adding it, unit tests 123 passed. Total: 284 passed, 2 skipped.

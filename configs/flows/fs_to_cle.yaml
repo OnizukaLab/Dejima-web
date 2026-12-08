@@ -14,12 +14,13 @@ mapping:
   sql: |
     SELECT lecture_no,
            CAST(lecture_no AS TEXT) || ' 講義資料' AS title,
-           filename, 'VISIBLE' AS visibility, sha256, file_path
+           filename, CAST(:new_visibility AS TEXT) AS visibility, sha256, file_path
     FROM published_materials
+  params: {new_visibility: '${NEW_LECTURE_VISIBILITY}'}
   key: [lecture_no]
   managed_columns: [title, filename, sha256]
-  # visibility is not synchronized (user decision 2026-12-07): a new document is made visible by the insert
-  # steps; the visibility of an existing document (e.g. conditional release) is never changed or compared
+  # visibility is not synchronized (user decision 2026-12-07): a new document gets ${NEW_LECTURE_VISIBILITY}
+  # (VISIBLE | HIDDEN; user decision 2026-12-08: lecture 10 is created hidden) by the insert steps; the visibility of an existing document (e.g. conditional release) is never changed or compared
   payload_columns: [file_path, visibility]
   incremental: {partition_by: {published_materials: lecture_no}, output: lecture_no}
 policy:

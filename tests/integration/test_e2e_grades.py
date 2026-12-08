@@ -21,7 +21,7 @@ def g(make_ws, tmp_path):
     st.koan_rows = [(sid, name, "", "", False, False) for _, sid, name in st.students[:-1]]  # last one not in KOAN
     with RealMockServer(st) as srv:
         params = {"MATERIALS_ROOT": str(tmp_path / "m"), "CLE_COURSE_ID": st.course,
-                  "LECTURE_TITLE_REGEX": r"^第(\d+)回 講義資料$", "LECTURE_FILE_REGEX": r"^第(\d+)回", "LECTURE_UP_TO": "4",
+                  "LECTURE_TITLE_REGEX": r"^第(\d+)回 講義資料$", "LECTURE_FILE_REGEX": r"^第(\d+)回", "LECTURE_UP_TO": "4", "NEW_LECTURE_VISIBILITY": "VISIBLE",
                   "KOAN_YEAR": "2026", "KOAN_TIMETABLE_CODE": "000001", "KOAN_COURSE_ID": "2026:000001"}
         ws = make_ws(config_src=REAL_CONFIGS, selectors=REAL_CONFIGS / "selectors", params=params)
         for f in (ws.cfg / "selectors").glob("*.yaml"):

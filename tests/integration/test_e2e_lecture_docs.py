@@ -36,7 +36,7 @@ def cle(make_ws, tmp_path):
     with RealMockServer(st) as srv:
         params = {"MATERIALS_ROOT": str(root), "CLE_COURSE_ID": st.course,
                   "LECTURE_TITLE_REGEX": r"^(?:第)?(\d+)(?:回)? 講義資料$", "LECTURE_FILE_REGEX": r"^第(\d+)回",
-                  "LECTURE_UP_TO": "4", "KOAN_YEAR": "2026", "KOAN_TIMETABLE_CODE": "000001",
+                  "LECTURE_UP_TO": "4", "NEW_LECTURE_VISIBILITY": "VISIBLE", "KOAN_YEAR": "2026", "KOAN_TIMETABLE_CODE": "000001",
                   "KOAN_COURSE_ID": "2026:000001"}
         ws = make_ws(config_src=REAL_CONFIGS, selectors=REAL_CONFIGS / "selectors", params=params)
         for f in (ws.cfg / "selectors").glob("*.yaml"):
@@ -79,6 +79,20 @@ def test_insert_new_lecture_then_noop(cle):
     q = cle.plan("fs_to_cle")
     assert q["status"] == "noop" and q["delta"]["unchanged"] == 5
 
+
+
+def test_insert_new_lecture_hidden(cle):
+    # NEW_LECTURE_VISIBILITY=HIDDEN: the new document is created hidden from students; the others are untouched
+    cle.params["LECTURE_UP_TO"] = "5"
+    cle.params["NEW_LECTURE_VISIBILITY"] = "HIDDEN"
+    p = cle.plan("fs_to_cle")
+    assert [(o["kind"], o["key"]) for o in p["ops"]] == [("insert", {"lecture_no": 5})]
+    r = cle.apply(p)
+    assert r["status"] == "applied", r["results"][0]["message"]
+    assert lecture_docs(cle.site, 5) == [(cle.site.created_docs[0], "HIDDEN", ["第5回：5章.pdf"])]
+    assert all(v == "VISIBLE" for c, k, t, v in cle.site.outline if k == "document" and c != cle.site.created_docs[0])
+    q = cle.plan("fs_to_cle")
+    assert q["status"] == "noop" and q["delta"]["unchanged"] == 5
 
 def test_new_version_and_changed_content_are_updates(cle):
     # a newer version of lecture 4: the derived view picks it, one update replaces the PDF

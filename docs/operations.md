@@ -16,10 +16,39 @@
 6. If a write failed or was interrupted, run the same command again: the plan blocked by the unfinished operation is
    offered for resumption (finished operations and stages are skipped), then synchronization continues.
 
-Typical changes: add or replace a PDF in the folder (one update / insert); raise `LECTURE_UP_TO` in the local
-`params.yaml` (e.g. 9 -> 10: a query delta, exactly the new lecture is inserted). `make plan-fs_to_cle` shows the plan
+Typical changes: add or replace a PDF in the folder (one update / insert); raise `LECTURE_UP_TO` in
+`params.defaults.yaml` (e.g. 9 -> 10: a query delta, exactly the new lecture is inserted). `make plan-fs_to_cle` shows the plan
 only; `make status` shows versions, definition / parameter changes and pending keys without reading any system.
 The same commands work for every flow (`make cle_to_koan`: grade values are never printed; KOAN finalization stays forbidden).
+
+### Setup on Windows
+
+GNU make: `winget install --id ezwinports.make -e --scope user` (GNU Make 4.4.1; open a new terminal so that `make`
+is on PATH). The Makefile finds the venv at `%LOCALAPPDATA%\dejima\venv` (override with `make PY=...`).
+
+### Commands
+
+| command | effect |
+|---|---|
+| `make plan-fs_to_cle` | dry-run: show what would be written (reads the systems, writes nothing) |
+| `make fs_to_cle` | NOOP, or plan -> `[y/N]` -> apply -> verify |
+| `make fs_to_cle APPROVE=<hash prefix>` | apply the plan with that hash (non-interactive) |
+| `make status` | versions, definition / parameter changes, pending keys (reads no system) |
+| `make validate` / `make compile` / `make test` | check definitions / regenerate adapters / run the test suite |
+
+### Changing parameters and View definitions
+
+- Parameters: `configs/params.defaults.yaml` (shared, non-secret) or the local
+  `%LOCALAPPDATA%\dejima\params.yaml` (machine specific, takes precedence); one run only:
+  environment `DEJIMA_PARAM_<NAME>=...`. For the lecture materials:
+  - `LECTURE_UP_TO`: last lecture to publish. Raising it inserts exactly the new lectures (query delta).
+    Lowering it deletes nothing (`delete: never`).
+  - `NEW_LECTURE_VISIBILITY`: `HIDDEN` or `VISIBLE`, the visibility of a newly created lecture document. Existing
+    documents are never changed: release a hidden lecture in CLE itself.
+- View definitions: edit the YAML in `configs/views/` or `configs/flows/`, then `make plan-<flow>`. A change of
+  selection conditions is propagated as a query delta; any other change is recomputed safely from the stored inputs
+  (shown as `rebuilt: ...`). Only rows whose managed columns change are written. Run `make validate` first when in doubt.
+- Always look at the plan (`make plan-<flow>`) before approving.
 
 ## Normal flow (individual commands)
 

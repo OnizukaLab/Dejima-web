@@ -63,6 +63,9 @@ locators:
     css: 'div[role=combobox][aria-label="コンテンツの表示設定"]'
   cle.document.visibility_visible:   # options: VISIBLE 学生に表示 (visible to students) / HIDDEN 学生に非表示 (hidden) / PARTIALLY_VISIBLE リリース条件 (release conditions)
     css: 'li[role=option][data-value="VISIBLE"]'
+  cle.document.visibility_option:    # one of the options above by its value
+    css: 'li[role=option][data-value="{visibility}"]'
+    params: [visibility]
   cle.document.save:
     css: 'button[data-analytics-id="document.panel.save.button"]'
     note: 'seen, first used by the first real insert (2026-12-07)'

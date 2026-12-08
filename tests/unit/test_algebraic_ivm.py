@@ -224,7 +224,7 @@ def _project_sql(cfg: Path):
 
 
 REAL = _project_sql(ROOT / "configs")
-PARAMS = {"LECTURE_UP_TO": "2", "course_id": "2026:000001", "KOAN_COURSE_ID": "2026:000001"}
+PARAMS = {"LECTURE_UP_TO": "2", "new_visibility": "HIDDEN", "course_id": "2026:000001", "KOAN_COURSE_ID": "2026:000001"}
 
 
 @pytest.mark.parametrize("label,sql,types", REAL, ids=[r[0] for r in REAL])

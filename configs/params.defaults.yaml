@@ -8,4 +8,6 @@ KOAN_YEAR: '2026'
 KOAN_TIMETABLE_CODE: '082232'
 KOAN_COURSE_ID: '2026:082232'
 LECTURE_FILE_REGEX: '^第(\d+)回'   # lecture number in local file names ('第9回：…pdf' = lecture 9: ...)
-LECTURE_UP_TO: '9'   # published_materials: lectures published so far (course progress)
+LECTURE_UP_TO: '10'   # published_materials: lectures published so far (course progress)
+NEW_LECTURE_VISIBILITY: 'HIDDEN'   # fs_to_cle: visibility of a newly created lecture document: VISIBLE | HIDDEN
+                                   # (existing documents are never changed; release them in CLE)

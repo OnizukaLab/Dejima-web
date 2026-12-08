@@ -39,7 +39,7 @@ def real(make_ws, tmp_path):
             "CLE_COURSE_ID": st.course,
             "LECTURE_TITLE_REGEX": r"^第(\d+)回 講義資料$",
             "KOAN_YEAR": "2026", "KOAN_TIMETABLE_CODE": "000001", "KOAN_COURSE_ID": "2026:000001",
-            "LECTURE_FILE_REGEX": r"^第(\d+)回", "LECTURE_UP_TO": "4",
+            "LECTURE_FILE_REGEX": r"^第(\d+)回", "LECTURE_UP_TO": "4", "NEW_LECTURE_VISIBILITY": "VISIBLE",
         }
         ws = make_ws(config_src=REAL_CONFIGS, selectors=REAL_CONFIGS / "selectors", params=params)
         for f in (ws.cfg / "selectors").glob("*.yaml"):
