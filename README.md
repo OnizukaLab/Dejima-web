@@ -1,4 +1,4 @@
-# Dejima-web v0.9
+# Dejima-web v0.9.1
 
 A prototype of a generic platform that exposes existing applications (file systems, web UIs, APIs) as
 **Relational Views** and propagates updates between applications according to correspondences defined in SQL.
@@ -126,7 +126,7 @@ A fictional application (CSV catalog -> library system, `tests/fixtures/fictiona
 
 - Unit: DSL, code generation, SQL types, CLI, genericity (no application-specific names in the core), algebraic IVM (delta computation = full recomputation over random change sequences), query deltas (definition change + data change = evaluation of the new definition).
 - Integration: end-to-end tests on mocks that reproduce the structures of the real sites (`tests/fixtures/mock_real.py`), IVM, recovery and compensation, automatic sign-in, the fictional application, make-like `sync` (file added / modified, published range raised, simultaneous data and definition changes, multi-level chains, no-effect definition changes, NOOP, resumption).
-- **Results: v0.9: 283 passed, 2 skipped (2026-12-08, Windows 11, Python 3.12.10). v0.8: 237 passed, 2 skipped (2026-12-07, Windows 11, Python 3.12.10). v0.8.1 (English documentation only): unit tests 93 passed.**
+- **Results: v0.9.1: 284 passed, 2 skipped (2026-12-08, Windows 11, Python 3.12.10). v0.9: 283 passed, 2 skipped. v0.8: 237 passed, 2 skipped (2026-12-07, Windows 11, Python 3.12.10). v0.8.1 (English documentation only): unit tests 93 passed.**
 
 ## Current limitations
 
