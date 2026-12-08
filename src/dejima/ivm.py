@@ -15,6 +15,14 @@ returns the current rows and the delta since the last materialization:
 * only complete states are materialized. ``check()`` compares the materialization with a full
   recomputation (the correctness oracle of §7.3).
 
+With the ``algebraic`` method a materialization also records the definition it was computed with (SQL of every
+part, input / output schema, values of the parameters it uses). A changed definition whose operator tree differs
+only in selection predicates is maintained by a *query delta* (§7.3b) together with the data delta of its inputs;
+any other definition change rebuilds the operator states from the materialized inputs (never by reading the
+external system again) and the delta is the difference with the materialization. Downstream views compare their
+own definition only, so the cascade stops where nothing changed. Every new version logs the previous rows of its
+changed keys: a consumer that missed versions (failure after an input was saved) resumes from the log (§7.7).
+
 The maintenance method of derived views and flow mappings is an execution choice (``ctx.ivm``), not part of
 any definition: ``algebraic`` (default; delta rules derived from the SQL, §7.3a, see :mod:`sqlalg` and
 :mod:`zset`) falls back to ``partition`` (when declared) or ``full`` for SQL it does not support, and records
@@ -36,7 +44,7 @@ from .mapping import SQLError, coerce_output, run_select, sql_affinity
 from .sqlalg import Unsupported, compile_sql
 from .store import Store, jdump, key_json
 from .types import TypeErrorValue, coerce
-from .zset import Engine, NeedFull, StateError, ZSet
+from .zset import Engine, NeedFull, StateError, ZSet, definition_changes
 
 ALG_VERSION = "1"  # bump when the algebra / delta rules change: stored operator states are then rebuilt
 
@@ -88,6 +96,7 @@ class Maintainer:
         self.done: dict[str, Refresh] = {}
         self.method = getattr(ctx, "ivm", "algebraic") or "algebraic"
         self._pk_of: dict[str, tuple] = {}
+        self._scope: dict[str, str] = {}
         if self.method not in ("algebraic", "partition", "full"):
             raise DejimaError(f"unknown IVM method {self.method!r} (algebraic | partition | full)")
 
@@ -99,11 +108,13 @@ class Maintainer:
         return {kj: {c: coerce(r.get(c), t, column=c) for c, t in cols.items()}
                 for kj, r in self.store.view_rows(name, scope).items()}
 
+    def _params_used(self, a) -> list[str]:
+        sql = " ".join([a.TRANSFORM_SQL or "", *[c["sql"] for c in a.COMPLETENESS.get("checks") or []]])
+        return sorted(set(a.PARAMS_USED) | {p for p in _SQL_PARAM.findall(sql) if p in self.ctx.params})
+
     def _state_hash(self, name: str, a) -> str:
         """Definition + the values of every parameter it uses (${P} in steps, :P in its SQL)."""
-        sql = " ".join([a.TRANSFORM_SQL or "", *[c["sql"] for c in a.COMPLETENESS.get("checks") or []]])
-        names = set(a.PARAMS_USED) | {p for p in _SQL_PARAM.findall(sql) if p in self.ctx.params}
-        return _h([self.proj.view_hash(name), {p: str(self.ctx.params.get(p)) for p in sorted(names)}])
+        return _h([self.proj.view_hash(name), {p: str(self.ctx.params.get(p)) for p in self._params_used(a)}])
 
     def _rows(self, snap: Snapshot, pk) -> dict[str, dict]:
         out = {}
@@ -137,9 +148,14 @@ class Maintainer:
         a = self.adapter(name)
         v = self.proj.views[name]
         scope = a.scope_id(self.ctx)
+        self._scope[name] = scope
         sh = self._state_hash(name, a)
         meta = self.store.view_meta(name, scope)
         valid = meta is not None and meta["state_hash"] == sh and not self.full
+        definition = json.loads(jdump({"hash": self.proj.view_hash(name),
+                                       "params": {p: self.ctx.params.get(p) for p in self._params_used(a)}}))
+        old_def = json.loads(meta["def_json"]) if meta is not None and meta.get("def_json") else None
+        change = _change_reasons(old_def, definition) if old_def is not None and old_def != definition else None
         old = self._load(name, scope, a.COLUMNS) if meta is not None else {}
         method = v.read.delta.method if v.read.delta else "snapshot"
         pk = list(a.PRIMARY_KEY)
@@ -155,7 +171,8 @@ class Maintainer:
                         new[kj] = row
                 d = _diff(old, new)
                 stats = {"changes": len(changes)}
-                ver = self.store.save_view(name, scope, sh, {k: new.get(k) for k in d}, cursor=head, stats=stats)
+                ver = self.store.save_view(name, scope, sh, {k: new.get(k) for k in d}, cursor=head, stats=stats,
+                                           definition=definition)
                 return Refresh(name, new, d, "changes", stats=stats, version_before=meta["version"], version=ver)
             # the change log cannot bridge the gap: fall back to a snapshot (diff with the materialization)
         cursor = None
@@ -170,7 +187,10 @@ class Maintainer:
         new = self._rows(snap, pk)
         d = _diff(old, new)
         stats = dict(self.ctx.stats.get(a.VIEW_ID, {}))
-        ver = self.store.save_view(name, scope, sh, {k: new.get(k) for k in d}, cursor=cursor, stats=stats)
+        if change:
+            stats["change"] = change
+        ver = self.store.save_view(name, scope, sh, {k: new.get(k) for k in d}, cursor=cursor, stats=stats,
+                                   definition=definition)
         if method == "stat":
             self.store.save_file_cache(name, self.ctx.file_cache_out.get(a.VIEW_ID, {}))
             self.ctx.file_cache.pop(a.VIEW_ID, None)
@@ -183,6 +203,7 @@ class Maintainer:
         srcs = view_sources(v)
         refs = {s: self.refresh(s) for s in srcs}
         scope = a.scope_id(self.ctx)
+        self._scope[name] = scope
         sh = self._state_hash(name, a)
         meta = self.store.view_meta(name, scope)
         old = self._load(name, scope, a.COLUMNS) if meta is not None else {}
@@ -252,39 +273,116 @@ class Maintainer:
                         A.add(_pv(row.get(col)))
         return A
 
-    # ------------------------------------------------------------------ algebraic (§7.3a)
-    def _alg_mode(self, meta, sh, refs: dict[str, "Refresh"], stored: dict, parts: list[str]) -> str:
-        """none | delta | build (operator states missing / stale -> evaluate every operator from scratch)."""
-        if self.full or meta is None or meta["state_hash"] != sh:
-            return "build"
-        seen = json.loads(meta["inputs_json"] or "{}")
-        if any(seen.get(s) != r.version_before for s, r in refs.items()):
-            return "build"
-        if set(stored) != {f"{ALG_VERSION}:{p}" for p in parts}:
-            return "build"  # e.g. last maintained by another method: no operator states
-        if not any(r.changed for r in refs.values()):
-            return "none"
-        return "delta"
-
-    def _engines(self, parts: list[tuple[str, str]], types: dict[str, dict[str, str]], params: dict) -> dict:
+    # ------------------------------------------------------------------ algebraic (§7.3a, §7.3b)
+    def _prepare(self, parts: list[tuple[str, str]], types: dict[str, dict[str, str]], params: dict,
+                 out_schema: dict) -> tuple[dict, dict]:
+        """An engine per part, and the definition record they represent (kept with the materialization: the
+        old definition of a later query delta)."""
         aff = {t: {c: sql_affinity(ty) for c, ty in cols.items()} for t, cols in types.items()}
-        out = {}
-        for part, sql in parts:
-            node, names, _ = compile_sql(sql, aff)
-            out[part] = (Engine(node, types, params), names)
-        return out
+        engines, used = {}, set()
+        try:
+            for part, sql in parts:
+                node, names, ps = compile_sql(sql, aff)
+                engines[part] = (Engine(node, types, params), names)
+                used |= set(ps)
+        except BaseException:
+            self._close(engines)
+            raise
+        definition = {"alg": ALG_VERSION, "parts": dict(parts), "types": types, "out": out_schema,
+                      "params": {p: params.get(p) for p in sorted(used)}}
+        return engines, json.loads(jdump(definition))
 
-    def _run_engines(self, engines, mode, stored, full_inputs, deltas):
+    def _plan_alg(self, name, scope, sh, meta, refs: dict[str, "Refresh"], table_of: dict[str, str], engines,
+                  definition) -> tuple[str, dict, dict, dict, dict]:
+        """(mode none | delta | build, per input: key -> row before the unseen delta, per part: redefined σ
+        operators, old parameter values, info for the stats).
+
+        * the input deltas are those since this state's own computation: this refresh's, or (an input refreshed
+          without this consumer, or this consumer failed after the input was saved) the change log's (§7.7);
+        * a changed definition is a query delta when only selection predicates changed (§7.3b); the cascade
+          stops where a view's own definition is unchanged (upstream definition hashes are not compared);
+        * anything else (no operator states, delta not in the log, other definition change): build."""
+        info: dict = {}
+        old_def = json.loads(meta["def_json"]) if meta is not None and meta.get("def_json") else None
+        if old_def is None and meta is not None and meta["state_hash"] == sh:
+            old_def = definition  # state computed before definitions were recorded: the same state hash
+        if old_def is not None and old_def != definition:
+            info["change"] = _change_reasons(old_def, definition)
+        if self.full or meta is None:
+            return "build", {}, {}, {}, info
+        stored = self.store.ivm_states(name, scope)
+        if set(stored) != {f"{ALG_VERSION}:{p}" for p in engines}:
+            info["rebuilt"] = "no operator states"  # e.g. last maintained by another method
+            return "build", {}, {}, {}, info
+        seen = json.loads(meta["inputs_json"] or "{}")
+        olds = {}
+        for s in sorted(set(table_of.values())):
+            r = refs[s]
+            if seen.get(s) == r.version_before:
+                olds[s] = r.old
+                continue
+            got = (None if seen.get(s) is None else
+                   self.store.view_changes_since(s, self._scope[s], int(seen[s]), r.version))
+            if got is None:
+                info["rebuilt"] = f"the delta of input {s} since this state is not in the change log"
+                return "build", {}, {}, {}, info
+            olds[s] = got
+            info.setdefault("resumed_inputs", []).append(s)
+        redefined: dict[str, dict] = {}
+        if old_def != definition:
+            reason = None
+            if old_def is None:
+                reason = "no recorded definition"
+            elif any(old_def.get(k) != definition[k] for k in ("alg", "types", "out")) or \
+                    set(old_def["parts"]) != set(definition["parts"]):
+                reason = "the input / output schema changed"
+            else:
+                oaff = {t: {c: sql_affinity(ty) for c, ty in cols.items()} for t, cols in old_def["types"].items()}
+                try:
+                    for part, (eng, _) in engines.items():
+                        oroot = compile_sql(old_def["parts"][part], oaff)[0]
+                        redefined[part] = definition_changes(oroot, eng.root, old_def["params"], definition["params"])
+                except Unsupported as e:
+                    reason = str(e)
+            if reason:
+                info["definition_delta"] = f"rebuilt: {reason}"
+                return "build", {}, {}, {}, info
+            n = sum(len(x) for x in redefined.values())
+            if n:
+                info["definition_delta"] = f"query delta: {n} changed selection(s)"
+        elif meta["state_hash"] == sh and not any(olds.values()):
+            return "none", olds, {}, {}, info
+        return "delta", olds, redefined, (old_def or {}).get("params", {}), info
+
+    def _run_engines(self, engines, mode, stored, full_inputs, deltas, redefined=None, old_params=None):
         """Build or propagate every part; returns {part: root delta (None when built)}."""
         out = {}
         for part, (eng, _) in engines.items():
             if mode == "delta":
                 eng.load_states({int(i): z for i, z in stored[f"{ALG_VERSION}:{part}"].items()})
-                out[part] = eng.delta(deltas)
+                out[part] = eng.delta(deltas, redefined=(redefined or {}).get(part), old_params=old_params)
             else:
                 eng.full(full_inputs)
                 out[part] = None
         return out
+
+    def _maintain(self, name, scope, sh, meta, refs, table_of, engines, definition, full_inputs):
+        """Plan and run the algebraic maintenance of one materialization. Returns (mode, roots, deltas, info)."""
+        mode, olds, redefined, old_params, info = self._plan_alg(name, scope, sh, meta, refs, table_of, engines,
+                                                                 definition)
+        if mode == "none":
+            if not meta.get("def_json"):  # same state hash: record the definition for a later query delta
+                self.store.record_definition(name, scope, definition)
+            return mode, {}, {}, info
+        deltas = self._input_deltas(refs, table_of, olds) if mode == "delta" else {}
+        stored = self.store.ivm_states(name, scope) if mode == "delta" else {}
+        try:
+            roots = self._run_engines(engines, mode, stored, full_inputs, deltas, redefined, old_params)
+        except StateError:
+            mode, deltas = "build", {}
+            info["rebuilt"] = "inconsistent operator state"
+            roots = self._run_engines(engines, mode, stored, full_inputs, deltas)
+        return mode, roots, deltas, info
 
     @staticmethod
     def _dump(engines) -> dict:
@@ -296,12 +394,12 @@ class Maintainer:
             eng.close()
 
     @staticmethod
-    def _input_deltas(refs: dict[str, "Refresh"], table_of: dict[str, str]) -> dict[str, list]:
+    def _input_deltas(refs: dict[str, "Refresh"], table_of: dict[str, str], olds: dict[str, dict]) -> dict[str, list]:
         out = {}
         for t, s in table_of.items():
             r = refs[s]
             pairs = []
-            for kj, before in r.old.items():
+            for kj, before in olds[s].items():
                 if before is not None:
                     pairs.append((before, -1))
                 after = r.rows.get(kj)
@@ -349,23 +447,19 @@ class Maintainer:
         checks = a.COMPLETENESS.get("checks") or []
         parts = [("transform", a.TRANSFORM_SQL)] + [(f"check{i}", c["sql"]) for i, c in enumerate(checks)]
         self._pk_of[name] = tuple(pk)
-        engines = self._engines(parts, types, self.ctx.params)  # Unsupported -> caller falls back
+        out_schema = {"columns": dict(a.COLUMNS), "nullable": dict(a.NULLABLE), "key": list(pk),
+                      "min_rows": a.COMPLETENESS.get("min_rows")}
+        engines, definition = self._prepare(parts, types, self.ctx.params, out_schema)  # Unsupported -> fallback
         try:
             names = engines["transform"][1]
             missing = set(a.COLUMNS) - set(names)
             if missing:
                 raise ReadFailure(f"{name}: transform.sql does not produce {sorted(missing)}")
-            stored = self.store.ivm_states(name, scope) if meta is not None else {}
-            mode = self._alg_mode(meta, sh, refs, stored, [p for p, _ in parts])
+            full_inputs = {t: list(refs[s].rows.values()) for t, s in table_of.items()}
+            mode, roots, deltas, info = self._maintain(name, scope, sh, meta, refs, table_of, engines, definition,
+                                                       full_inputs)
             if mode == "none":
                 return Refresh(name, old, {}, "none", version_before=meta["version"], version=meta["version"])
-            full_inputs = {t: list(refs[s].rows.values()) for t, s in table_of.items()}
-            deltas = self._input_deltas(refs, table_of) if mode == "delta" else {}
-            try:
-                roots = self._run_engines(engines, mode, stored, full_inputs, deltas)
-            except StateError:
-                mode = "build"
-                roots = self._run_engines(engines, mode, stored, full_inputs, deltas)
             diagnostics = []  # same completeness semantics as the generated read (runtime.read): counts only
             for i, c in enumerate(checks):  # a completeness check is a query that must be empty
                 n_bad = engines[f"check{i}"][0].state[len(engines[f"check{i}"][0].ops) - 1].size()
@@ -385,10 +479,10 @@ class Maintainer:
             d = _diff(old, new)
             mode_name = "algebraic" if mode == "delta" else "full"
             stats = {"recomputed": mode_name, "ivm": "algebraic", "inputs": {s: len(refs[s].rows) for s in table_of.values()},
-                     "delta_in": sum(len(x) for x in deltas.values()), "delta_out": len(d)}
+                     "delta_in": sum(len(x) for x in deltas.values()), "delta_out": len(d), **info}
             ver = self.store.save_view(name, scope, sh, {k: new.get(k) for k in d}, stats=stats,
                                        inputs={s: refs[s].version for s in set(table_of.values())},
-                                       ivm_states=self._dump(engines))
+                                       ivm_states=self._dump(engines), definition=definition)
             return Refresh(name, new, d, mode_name, [], stats, version_before=meta["version"] if meta else 0, version=ver)
         finally:
             self._close(engines)
@@ -407,7 +501,10 @@ class Maintainer:
         name, hname = f"flow:{flow.flow}", f"flowholds:{flow.flow}"
         meta = self.store.view_meta(name, scope)
         cols = {c: t for c, t in target.COLUMNS.items()}
-        old = self._load(name, scope, cols) if meta is not None else {}
+        # D as stored: the mapping's columns only (not padded with the other target columns), so that a plan made
+        # from the stored D equals one made from a freshly computed D (the plan hash is compared by `sync --approve`)
+        old = ({kj: {c: coerce(v, cols[c], column=c) for c, v in r.items() if c in cols}
+                for kj, r in self.store.view_rows(name, scope).items()} if meta is not None else {})
         old_h = {kj: r for kj, r in self.store.view_rows(hname, scope).items()} if meta is not None else {}
         fallback = None
         if self.method == "algebraic":
@@ -451,7 +548,7 @@ class Maintainer:
         dh = _diff(old_h, new_h)
         self.store.save_view(hname, scope, sh, {k: new_h.get(k) for k in dh})  # holds first: D's meta commits both
         ver = self.store.save_view(name, scope, sh, {k: new.get(k) for k in d}, stats=stats,
-                                   inputs={s: refs[s].version for s in flow.sources})
+                                   inputs={s: refs[s].version for s in flow.sources}, pending_flow=flow.flow)
         return (Refresh(name, new, d, mode, stats=stats, version_before=meta["version"] if meta else 0, version=ver),
                 {kj: r["reasons"] for kj, r in new_h.items()})
 
@@ -462,26 +559,20 @@ class Maintainer:
         table_of = {s: s for s in flow.sources}
         types = {s: dict(self.adapter(s).COLUMNS) for s in flow.sources}
         parts = [("mapping", m.sql)] + ([("holds", m.holds.sql)] if m.holds else [])
-        engines = self._engines(parts, types, params)
+        out_schema = {"columns": dict(target.COLUMNS), "key": list(pk)}
+        engines, definition = self._prepare(parts, types, params, out_schema)
         try:
-            stored = self.store.ivm_states(name, scope) if meta is not None else {}
-            mode = self._alg_mode(meta, sh, refs, stored, [p for p, _ in parts])
+            full_inputs = {s: list(refs[s].rows.values()) for s in flow.sources}
+            mode, roots, deltas, info = self._maintain(name, scope, sh, meta, refs, table_of, engines, definition,
+                                                       full_inputs)
             if mode == "none":
                 return (Refresh(name, old, {}, "none", version_before=meta["version"], version=meta["version"]),
                         {kj: r["reasons"] for kj, r in old_h.items()})
-            full_inputs = {s: list(refs[s].rows.values()) for s in flow.sources}
-            deltas = self._input_deltas(refs, table_of) if mode == "delta" else {}
-            try:
-                roots = self._run_engines(engines, mode, stored, full_inputs, deltas)
-            except StateError:
-                mode = "build"
-                roots = self._run_engines(engines, mode, stored, full_inputs, deltas)
             eng, names = engines["mapping"]
             out_cols = {c: target.COLUMNS[c] for c in names if c in target.COLUMNS}
             if any(k not in out_cols for k in pk):
                 raise PlanStopped("mapping does not produce the key")
-            # the stored D holds the mapping's columns only (_load pads every target column)
-            old = {kj: {c: r.get(c) for c in out_cols} for kj, r in old.items()}
+            old = {kj: {c: r.get(c) for c in out_cols} for kj, r in old.items()}  # the mapping's columns
             nullable = {c: True for c in out_cols}
             for k in pk:
                 nullable[k] = False
@@ -509,11 +600,11 @@ class Maintainer:
             dh = _diff(old_h, new_h)
             mode_name = "algebraic" if mode == "delta" else "full"
             stats = {"recomputed": mode_name, "ivm": "algebraic", "rows": len(new),
-                     "delta_in": sum(len(x) for x in deltas.values()), "delta_out": len(d)}
+                     "delta_in": sum(len(x) for x in deltas.values()), "delta_out": len(d), **info}
             self.store.save_view(hname, scope, sh, {k: new_h.get(k) for k in dh})
             ver = self.store.save_view(name, scope, sh, {k: new.get(k) for k in d}, stats=stats,
                                        inputs={s: refs[s].version for s in flow.sources},
-                                       ivm_states=self._dump(engines))
+                                       ivm_states=self._dump(engines), definition=definition, pending_flow=flow.flow)
             return (Refresh(name, new, d, mode_name, stats=stats, version_before=meta["version"] if meta else 0,
                             version=ver), {kj: r["reasons"] for kj, r in new_h.items()})
         finally:
@@ -536,6 +627,18 @@ class Maintainer:
         snap = self._eval_derived(a, inputs)
         full = self._rows(snap, list(a.PRIMARY_KEY))
         return sorted(_diff(mat, full))
+
+
+def _change_reasons(old: dict, new: dict) -> dict:
+    """What changed between two definition records: parameter names (never their values) / the definition."""
+    out: dict = {}
+    po, pn = old.get("params") or {}, new.get("params") or {}
+    ps = sorted(p for p in set(po) | set(pn) if po.get(p) != pn.get(p))
+    if ps:
+        out["parameters"] = ps
+    if {k: v for k, v in old.items() if k != "params"} != {k: v for k, v in new.items() if k != "params"}:
+        out["definition"] = True
+    return out
 
 
 def _restrict(rows: dict[str, dict], col: str, A: set[str]) -> list[dict]:

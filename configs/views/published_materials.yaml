@@ -1,7 +1,9 @@
 # Derived view over fs_materials: the lectures to publish, i.e. lectures up to ${LECTURE_UP_TO}
 # (the course's progress; user decision 2026-12-07), one row per lecture = its newest PDF
 # (modification time; the folder is the master, older versions are ignored).
-# Raising LECTURE_UP_TO (8 -> 9) adds one row; the delta flow fs_to_cle propagates exactly that row.
+# Raising LECTURE_UP_TO (9 -> 10) adds one row; the delta flow fs_to_cle propagates exactly that row.
+# Since v0.9 this is a query delta (design §7.3b): only the rows entering the condition are taken from the stored
+# state of fs_materials; nothing is recomputed or re-read.
 version: 1
 view: published_materials
 description: Lecture PDFs to publish (lectures up to LECTURE_UP_TO, newest PDF per lecture)

@@ -43,6 +43,9 @@ CREATE TABLE IF NOT EXISTS view_state(
 CREATE TABLE IF NOT EXISTS view_meta(
   view_id TEXT, scope_id TEXT, state_hash TEXT, cursor TEXT, refreshed_at TEXT, stats_json TEXT,
   version INTEGER NOT NULL DEFAULT 0, inputs_json TEXT, PRIMARY KEY(view_id, scope_id));
+CREATE TABLE IF NOT EXISTS view_log(
+  view_id TEXT, scope_id TEXT, version INTEGER, key_json TEXT, before_json TEXT,
+  PRIMARY KEY(view_id, scope_id, version, key_json));
 CREATE TABLE IF NOT EXISTS ivm_state(
   view_id TEXT, scope_id TEXT, part TEXT, op INTEGER, zset_json TEXT, PRIMARY KEY(view_id, scope_id, part, op));
 CREATE TABLE IF NOT EXISTS file_cache(
@@ -92,6 +95,8 @@ class Store:
         if "version" not in cols:  # state.db created by an earlier build
             self.con.execute("ALTER TABLE view_meta ADD COLUMN version INTEGER NOT NULL DEFAULT 0")
             self.con.execute("ALTER TABLE view_meta ADD COLUMN inputs_json TEXT")
+        if "def_json" not in cols:  # v0.9: the definition the materialization was computed with (§7.3b)
+            self.con.execute("ALTER TABLE view_meta ADD COLUMN def_json TEXT")
 
     def close(self):
         self.con.close()
@@ -230,12 +235,18 @@ class Store:
             out.setdefault(r["part"], {})[r["op"]] = r["zset_json"]
         return out
 
+    LOG_KEEP = 200  # versions of change log kept per view (a consumer further behind rebuilds from the rows)
+
     def save_view(self, view_id: str, scope_id: str, state_hash: str, changes: dict[str, dict | None],
                   cursor: str | None = None, stats: dict | None = None, inputs: dict | None = None,
-                  ivm_states: dict[str, dict[int, str]] | None = None) -> int:
+                  ivm_states: dict[str, dict[int, str]] | None = None, definition: dict | None = None,
+                  pending_flow: str | None = None) -> int:
         """Apply the changed rows (None = removed) and the new state hash in one transaction.
-        The version is bumped when rows changed; `inputs` = the versions of the inputs this state was
-        computed from (a consumer whose recorded input version differs recomputes in full). Returns the version."""
+        The version is bumped when rows changed, and the previous rows of the changed keys are logged under the
+        new version (view_log): a consumer that recorded an older input version (`inputs` = the versions of the
+        inputs this state was computed from) obtains the delta it has not yet seen from the log (§7.7).
+        `definition` = what the state was computed with (old definition for a query delta, §7.3b);
+        `pending_flow`: the changed keys also become pending for that flow, atomically. Returns the version."""
         with self.tx() as c:
             # algebraic operator states are replaced together with the rows (absent = none: rebuilt next time)
             c.execute("DELETE FROM ivm_state WHERE view_id=? AND scope_id=?", (view_id, scope_id))
@@ -244,24 +255,60 @@ class Store:
                               [(view_id, scope_id, part, i, z) for i, z in ops.items()])
             r = c.execute("SELECT version FROM view_meta WHERE view_id=? AND scope_id=?", (view_id, scope_id)).fetchone()
             version = (r["version"] if r else 0) + (1 if changes else 0)
+            if changes:
+                before = {x["key_json"]: x["row_json"] for x in c.execute(
+                    "SELECT key_json, row_json FROM view_state WHERE view_id=? AND scope_id=?", (view_id, scope_id))
+                    if x["key_json"] in changes}
+                c.executemany("INSERT OR REPLACE INTO view_log VALUES(?,?,?,?,?)",
+                              [(view_id, scope_id, version, kj, before.get(kj)) for kj in changes])
+                c.execute("DELETE FROM view_log WHERE view_id=? AND scope_id=? AND version<=?",
+                          (view_id, scope_id, version - self.LOG_KEEP))
+            if pending_flow and changes:
+                c.executemany("INSERT OR IGNORE INTO flow_pending VALUES(?,?,?)",
+                              [(pending_flow, scope_id, kj) for kj in changes])
             for kj, row in changes.items():
                 if row is None:
                     c.execute("DELETE FROM view_state WHERE view_id=? AND scope_id=? AND key_json=?", (view_id, scope_id, kj))
                 else:
                     c.execute("INSERT INTO view_state VALUES(?,?,?,?) ON CONFLICT(view_id, scope_id, key_json) "
                               "DO UPDATE SET row_json=excluded.row_json", (view_id, scope_id, kj, jdump(row)))
-            c.execute("INSERT INTO view_meta VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(view_id, scope_id) DO UPDATE SET "
+            c.execute("INSERT INTO view_meta(view_id, scope_id, state_hash, cursor, refreshed_at, stats_json, version, "
+                      "inputs_json, def_json) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(view_id, scope_id) DO UPDATE SET "
                       "state_hash=excluded.state_hash, cursor=excluded.cursor, refreshed_at=excluded.refreshed_at, "
-                      "stats_json=excluded.stats_json, version=excluded.version, inputs_json=excluded.inputs_json",
+                      "stats_json=excluded.stats_json, version=excluded.version, inputs_json=excluded.inputs_json, "
+                      "def_json=excluded.def_json",
                       (view_id, scope_id, state_hash, cursor, now().isoformat(), jdump(stats or {}), version,
-                       jdump(inputs or {})))
+                       jdump(inputs or {}), None if definition is None else jdump(definition)))
         return version
+
+    def record_definition(self, view_id: str, scope_id: str, definition: dict) -> None:
+        """Record the definition of an unchanged materialization (state saved before definitions were recorded)."""
+        self.con.execute("UPDATE view_meta SET def_json=? WHERE view_id=? AND scope_id=?",
+                         (jdump(definition), view_id, scope_id))
+
+    def view_changes_since(self, view_id: str, scope_id: str, since: int, current: int) -> dict[str, dict | None] | None:
+        """key -> row at version `since` (None: absent) for every key changed in versions since+1 .. current,
+        from the change log; None when the log does not cover that range."""
+        if since > current:
+            return None
+        if since == current:
+            return {}
+        out: dict[str, dict | None] = {}
+        seen_versions = set()
+        for r in self.con.execute("SELECT version, key_json, before_json FROM view_log WHERE view_id=? AND scope_id=? "
+                                  "AND version>? AND version<=? ORDER BY version DESC", (view_id, scope_id, since, current)):
+            seen_versions.add(r["version"])
+            out[r["key_json"]] = None if r["before_json"] is None else json.loads(r["before_json"])  # earliest wins
+        if seen_versions != set(range(since + 1, current + 1)):
+            return None
+        return out
 
     def drop_view(self, view_id: str, scope_id: str) -> None:
         with self.tx() as c:
             c.execute("DELETE FROM view_state WHERE view_id=? AND scope_id=?", (view_id, scope_id))
             c.execute("DELETE FROM view_meta WHERE view_id=? AND scope_id=?", (view_id, scope_id))
             c.execute("DELETE FROM ivm_state WHERE view_id=? AND scope_id=?", (view_id, scope_id))
+            c.execute("DELETE FROM view_log WHERE view_id=? AND scope_id=?", (view_id, scope_id))
 
     def file_cache(self, view_id: str) -> dict[str, tuple[int, int, str]]:
         return {r["rel_path"]: (r["size"], r["mtime_ns"], r["sha256"]) for r in self.con.execute(
@@ -347,6 +394,12 @@ class Store:
         return {r["key_json"]: r["status"] for r in self.con.execute(
             "SELECT o.key_json, o.status FROM operations o JOIN plans p ON o.plan_id = p.plan_id "
             "WHERE p.flow_id=? AND o.status IN ('PARTIAL', 'UNKNOWN', 'INTENT')", (flow_id,))}
+
+    def unfinished_plans(self, flow_id: str) -> list[str]:
+        """Plans of this flow holding an operation whose outcome is not settled (resumable by applying them again)."""
+        return sorted({r["plan_id"] for r in self.con.execute(
+            "SELECT o.plan_id FROM operations o JOIN plans p ON o.plan_id = p.plan_id "
+            "WHERE p.flow_id=? AND o.status IN ('PARTIAL', 'UNKNOWN', 'INTENT')", (flow_id,))})
 
     def unfinished_after(self, flow_id: str) -> dict[str, dict]:
         """key_json -> the row the latest unsettled operation of this key was writing."""

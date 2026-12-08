@@ -12,15 +12,22 @@ operator states are kept so that a later change is propagated by the delta rules
   γ           : affected groups K = π_g(Δ): γ(child_new ⋉ K) ⊖ (stored output ⋉ K)
   δ           : multiplicity crossing zero
 
+A *definition change* (query delta, design §7.3b) is propagated the same way when the old and the new operator
+trees have the same shape and differ only in selection predicates (their text or the values of the parameters
+they use): a changed σ emits  σ_new(Δchild) ⊎ σ_{new ∧ ¬old}(child_old) ⊖ σ_{old ∧ ¬new}(child_old), and the
+operators above it apply their ordinary delta rules. Any other difference raises Unsupported (the caller
+rebuilds from the inputs instead).
+
 Nothing here is application specific. Errors carry no row values.
 """
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable
 
 from .mapping import connect, create_table
-from .sqlalg import Aggregate, Distinct, Join, Node, Project, Scan, Select, Union
+from .sqlalg import Aggregate, Distinct, Join, Node, Project, Scan, Select, Union, Unsupported, render_renamed
 
 
 class NeedFull(Exception):
@@ -94,6 +101,57 @@ def _q(name: str) -> str:
 
 def _decl(aff) -> str:
     return aff or ""
+
+
+_PARAM = re.compile(r":([A-Za-z_][A-Za-z0-9_]*)")
+OLD_PREFIX = "__old_"
+
+
+def _shape(n: Node) -> tuple:
+    """What must be identical for a stored operator state to stay meaningful under a new definition."""
+    extra: tuple = ()
+    if isinstance(n, Scan):
+        extra = (n.table.lower(), tuple(n.src_cols))
+    elif isinstance(n, Join):
+        extra = (n.kind, n.scalar)
+    elif isinstance(n, Aggregate):
+        extra = (len(n.groups), len(n.aggs))
+    elif isinstance(n, Union):
+        extra = (len(n.parts),)
+    return (type(n).__name__, tuple(n.cols), tuple(sorted((k, v or "") for k, v in n.aff.items())), extra)
+
+
+def _sql_of(n: Node) -> list[str]:
+    if isinstance(n, Select):
+        return [n.pred]
+    if isinstance(n, Project):
+        return list(n.exprs)
+    if isinstance(n, Join):
+        return [n.cond or ""]
+    if isinstance(n, Aggregate):
+        return list(n.groups) + list(n.aggs)
+    return []
+
+
+def definition_changes(old_root: Node, new_root: Node, old_params: dict, new_params: dict) -> dict[int, Node]:
+    """Operator id -> old operator, for every σ whose predicate changed (text or parameter values).
+    Raises Unsupported for any other difference between the two trees."""
+    old_ops, new_ops = number(old_root), number(new_root)
+    if len(old_ops) != len(new_ops):
+        raise Unsupported("the operator tree changed shape")
+    changed = {}
+    for i, (o, n) in enumerate(zip(old_ops, new_ops)):
+        if _shape(o) != _shape(n) or len(o.children) != len(n.children):
+            raise Unsupported(f"operator {i} ({type(n).__name__}) changed shape")
+        so, sn = _sql_of(o), _sql_of(n)
+        used = {p for x in so + sn for p in _PARAM.findall(x)}
+        if so == sn and all(old_params.get(p) == new_params.get(p) for p in used):
+            continue
+        if not isinstance(n, Select) or o.pexpr is None or n.pexpr is None:
+            raise Unsupported(f"definition change in a {type(n).__name__} operator (only selection predicates "
+                              "are maintained incrementally)")
+        changed[i] = o
+    return changed
 
 
 def number(root: Node) -> list[Node]:
@@ -288,9 +346,14 @@ class Engine:
                 self._drop(kt)
 
     # ------------------------------------------------------------------ delta propagation
-    def delta(self, input_deltas: dict[str, list[tuple[dict, int]]]) -> ZSet:
+    def delta(self, input_deltas: dict[str, list[tuple[dict, int]]], *, redefined: dict[int, Node] | None = None,
+              old_params: dict | None = None) -> ZSet:
         """Propagate the input deltas {table: [(row, ±m)]} through every operator; updates the states and
-        returns the root's delta."""
+        returns the root's delta. `redefined` (from definition_changes) = the σ operators whose predicate changed
+        since the states were computed, `old_params` the parameter values they were computed with."""
+        redefined = redefined or {}
+        if redefined:  # the old values are bound under other names in the same statement
+            self.params.update({OLD_PREFIX + k: v for k, v in (old_params or {}).items()})
         nd = {}
         for t, pairs in input_deltas.items():
             if t.lower() in self.types and pairs:
@@ -299,7 +362,11 @@ class Engine:
         deltas: dict[int, ZSet] = {}
         old: dict[int, ZSet] = {}
         for i, n in enumerate(self.ops):
-            d = self._delta(n, nd, deltas, old)
+            if i in redefined:
+                c = self.id[id(n.child)]
+                d = self._redefined_select(n, redefined[i], old_params or {}, old[c], deltas[c])
+            else:
+                d = self._delta(n, nd, deltas, old)
             deltas[i] = d
             old[i] = self.state[i]
             if d:
@@ -367,6 +434,24 @@ class Engine:
             prev = self._restrict_groups(n, mine, keys)
             return new.minus(prev)
         raise NeedFull(f"operator {type(n).__name__}")
+
+    def _redefined_select(self, n: Select, o: Select, old_params: dict, child_old: ZSet, dchild: ZSet) -> ZSet:
+        """Query delta of a σ whose predicate changed from o.pred to n.pred:
+        σ_new(child_new) ⊖ σ_old(child_old) = σ_new(Δchild) ⊎ σ_{new ∧ ¬old}(child_old) ⊖ σ_{old ∧ ¬new}(child_old)."""
+        out = self._select(n, dchild) if dchild else ZSet()
+        if not child_old:
+            return out
+        old_pred = render_renamed(o.pexpr, {p: OLD_PREFIX + p for p in old_params})
+        now_ = f"(CASE WHEN {n.pred} THEN 1 ELSE 0 END)"
+        was = f"(CASE WHEN {old_pred} THEN 1 ELSE 0 END)"
+        t = self._table(n.child.cols, n.child.aff, child_old)
+        try:
+            for r, m in self._zrun(f"SELECT {self._cols(n.child)}, \"__m\" * ({now_} - {was}) FROM {t} "
+                                   f"WHERE {now_} <> {was}").rows():
+                out.add(r, m)
+        finally:
+            self._drop(t)
+        return out
 
     def _left_delta(self, n: Join, dl, dr, lo, ln, ro, rn) -> ZSet:
         """(L_new|A ⟕ R_new) ⊖ (L_old|A ⟕ R_old), A = rows of ΔL ∪ left rows matching a row of ΔR."""

@@ -6,10 +6,12 @@
     python -m dejima plan      --flow FLOW                 # read + diff only (dry run)
     python -m dejima apply     --plan PLAN_ID --approve <plan-hash prefix>
     python -m dejima verify    --plan PLAN_ID
+    python -m dejima sync      --flow FLOW [--approve <plan-hash prefix>] [--dry-run]   # make-like: plan -> approve -> apply -> verify
+    python -m dejima status    [--flow FLOW]            # dependency graph and what changed since the last refresh
     python -m dejima resolve   --op OP_ID [--native-id X | --not-created]
     python -m dejima discover  --view VIEW              # headed browser, read-only, local output only
 
-Only ``apply`` (and ``resolve``, which records a binding) changes anything
+Only ``apply`` / an approved ``sync`` (and ``resolve``, which records a binding) changes anything
 outside the local state directory.
 """
 from __future__ import annotations
@@ -245,6 +247,138 @@ def print_plan_summary(plan: dict, out: "Output"):
         print(f"\n  To apply after review:  dejima apply --plan {plan['plan_id']} --approve {plan['plan_hash'][:12]}")
 
 
+def _sync(proj, store, args, home, out) -> int:
+    from .sync import sync
+
+    gen = _gen_dir(args)
+    regenerated = [r["view"] for r in compile_project(proj, gen) if r["changed"]]  # deterministic, from the definitions
+    if regenerated:
+        out.summary(f"  adapters regenerated (definition changed): {', '.join(regenerated)}")
+
+    def show(kind, obj):
+        if kind == "plan":
+            print_changes(proj, obj, out.summary)
+            if obj["status"] == "noop":
+                extra = f", {len(obj['holds'])} held" if obj["holds"] else ""
+                out.summary(f"NOOP: {obj['flow_id']} is up to date ({'target read' if obj.get('target_read') else 'target not read'}{extra})")
+                for h in obj["holds"]:
+                    out.detail(f"  HOLD {json.dumps(h['key'], ensure_ascii=False)} {h['reason']}")
+                return
+            if out.hidden:
+                print_plan_summary(obj, out)
+            else:
+                print_plan(obj)
+        elif kind == "resume":
+            out.summary(f"resume: plan {obj['plan_id']} stopped with unfinished operation(s); applying it again "
+                        f"resumes them (finished operations and stages are skipped)")
+        elif kind == "apply":
+            counts = {}
+            for r in obj["results"]:
+                counts[r["status"]] = counts.get(r["status"], 0) + 1
+                out.detail(f"  {r['status']:16} {r['kind']:7} {json.dumps(r['key'], ensure_ascii=False)} {r.get('message', '')}")
+            out.summary(f"apply {obj['status']}: " + ", ".join(f"{k}={v}" for k, v in sorted(counts.items())))
+        else:
+            out.summary("verify: " + ("NOOP - target up to date with the source" if obj["status"] == "noop" else
+                                      f"still {obj['status'].upper()} ({len(obj['ops'])} op(s), "
+                                      f"{len(obj['conflicts'])} conflict(s))"))
+
+    def confirm(plan) -> bool:
+        if not sys.stdin.isatty():
+            return False
+        what = "Resume" if plan["status"] == "stopped" else "Apply"
+        ans = input(f"\n{what} {len(plan['ops'])} operation(s) to {plan['target_view']} "
+                    f"(plan {plan['plan_hash'][:12]})? [y/N] ")
+        return ans.strip().lower() in ("y", "yes")
+
+    r = sync(proj, store, gen, lambda: _ctx(args, home, store), args.flow, approve=args.approve, confirm=confirm,
+             dry_run=args.dry_run, show=show)
+    out.flush_note()
+    if r.status == "not_approved":
+        out.summary(f"not applied. To apply this plan: dejima sync --flow {args.flow} --approve {r.plan['plan_hash'][:12]}")
+        return 1
+    for n in r.notes:
+        out.summary("  " + n)
+    return {"noop": 0, "planned": 0, "applied": 0, "blocked": 3, "failed": 4, "unverified": 4}[r.status]
+
+
+def print_changes(proj, plan: dict, w=print):
+    """Change detection along the dependency graph (design §7.8): per view its maintenance mode, the number of
+    changed rows and why (data / definition / parameter names / upstream delta). Counts and names only."""
+    from .dag import topo_order
+
+    ivm = plan.get("ivm") or {}
+    views, changed, stats = ivm.get("views", {}), ivm.get("changed_rows", {}), ivm.get("stats", {})
+    w("  changes detected:")
+    for node in topo_order(proj, [f"flow:{plan['flow_id']}"]):
+        kind, name = node.split(":", 1)
+        if kind == "view":
+            if name not in views:
+                continue
+            mode, n, st = views[name], changed.get(name, 0), stats.get(name, {})
+        else:
+            mode, st = ivm.get("flow", "-"), ivm.get("flow_stats", {})
+            n = st.get("delta_out", 0)
+        why = []
+        ch = st.get("change") or {}
+        if ch.get("definition"):
+            why.append("definition changed")
+        if ch.get("parameters"):
+            why.append("parameters changed: " + ", ".join(ch["parameters"]))
+        if proj.views.get(name) is not None and kind == "view" and proj.views[name].read.driver != "view" and n:
+            why.append("data changed")
+        if st.get("delta_in"):
+            why.append(f"upstream delta: {st['delta_in']} row change(s)")
+        for k in ("definition_delta", "rebuilt", "algebraic_fallback"):
+            if st.get(k):
+                why.append(f"{k.replace('_', ' ')}: {st[k]}")
+        if st.get("resumed_inputs"):
+            why.append("resumed from the change log: " + ", ".join(st["resumed_inputs"]))
+        w(f"    {node:28} {mode:10} changed={n}" + (f"  ({'; '.join(why)})" if why else ""))
+
+
+def _status(proj, store, args, home, out) -> int:
+    """What changed since the last refresh that can be seen without reading any system (definitions, parameters),
+    plus the materialized versions and pending keys. Data changes are found by `plan` / `sync`."""
+    from .dag import topo_order
+    from .ivm import Maintainer, _h
+    from .planner import resolve_params
+
+    gen = _gen_dir(args)
+    compile_project(proj, gen)
+    roots = [f"flow:{args.flow}"] if args.flow else None
+    ctx = _ctx(args, home, store)
+    mt = Maintainer(proj, store, gen, ctx)
+    for node in topo_order(proj, roots):
+        kind, name = node.split(":", 1)
+        if kind == "view":
+            a = load_adapter(proj, name, gen)
+            scope = a.scope_id(ctx)
+            meta = store.view_meta(name, scope)
+            sh = mt._state_hash(name, a)
+        else:
+            f = proj.flows[name]
+            target = load_adapter(proj, f.target, gen)
+            scope = target.scope_id(ctx)
+            meta = store.view_meta(f"flow:{name}", scope)
+            sh = _h([proj.flow_hash(name), resolve_params(f.mapping.params, ctx)])
+        if meta is None:
+            state = "not materialized"
+        elif meta["state_hash"] == sh:
+            state = "definition and parameters unchanged"
+        else:
+            state = "definition or parameters changed (maintained at the next sync)"
+            d = json.loads(meta.get("def_json") or "null")
+            if d and d.get("params"):
+                ps = sorted(p for p, v in d["params"].items() if p in ctx.params and ctx.params.get(p) != v)
+                if ps:
+                    state += f"; parameters changed: {', '.join(ps)}"
+        line = f"  {node:28} version={meta['version'] if meta else '-'}  {state}"
+        if kind == "flow" and proj.flows[name].policy.propagation == "delta":
+            line += f"; pending keys={len(store.pending(name, scope))}"
+        out.summary(line)
+    return 0
+
+
 def main(argv=None) -> int:
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -276,6 +410,13 @@ def main(argv=None) -> int:
                    help="also record keys that match except in columns the target cannot show (provenance asserted)")
     p = sub.add_parser("apply"); p.add_argument("--plan", required=True); p.add_argument("--approve", default=None)
     p = sub.add_parser("verify"); p.add_argument("--plan", required=True)
+    p = sub.add_parser("sync", help="make-like: plan; NOOP if nothing changed, else show the plan, ask for approval, "
+                                    "apply and verify")
+    p.add_argument("--flow", required=True)
+    p.add_argument("--approve", default=None, help="plan-hash prefix (non-interactive approval of the plan shown)")
+    p.add_argument("--dry-run", action="store_true", help="plan only")
+    p = sub.add_parser("status", help="dependency graph: versions, definition / parameter changes, pending keys")
+    p.add_argument("--flow", default=None)
     p = sub.add_parser("resolve"); p.add_argument("--op", required=True); g = p.add_mutually_exclusive_group()
     g.add_argument("--native-id"); g.add_argument("--not-created", action="store_true")
     p = sub.add_parser("compensate", help="undo the finished stages of a PARTIAL write (approval: operation id)")
@@ -400,6 +541,10 @@ def main(argv=None) -> int:
             else:
                 print_plan(plan)
             return 0 if plan["status"] != "blocked" else 3
+        if args.cmd == "status":
+            return _status(proj, store, args, home, out)
+        if args.cmd == "sync":
+            return _sync(proj, store, args, home, out)
         if args.cmd == "init-delta":
             ctx = _ctx(args, home, store)
             with ctx:

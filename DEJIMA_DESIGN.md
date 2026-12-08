@@ -310,8 +310,21 @@ Column names are rewritten during resolution into unique flat names (`"alias.col
 - **Correctness criterion**: after any sequence of changes (insert/delete/update, including duplicate rows), the result of algebraic IVM equals the result of fully recomputing the original SQL with SQLite (the oracle for `ivm-check` and tests).
 - Implementation: `sqlalg.py` (parsing, operator trees, decorrelation), `zset.py` (Z-sets, full evaluation and delta rules of operators; each operator's expressions are evaluated on SQLite temporary tables), `ivm.py` (strategy selection, fallback, persistence). The refresh stats record `ivm`, `delta_in` (number of rows in the input delta), `delta_out`, and on fallback `algebraic_fallback` (the reason).
 
+### 7.3b Query delta: incremental maintenance of view-definition changes (v0.9, D45)
+A change of a view's definition (its SQL, or the value of a parameter it uses) is treated like a change of its data: the *definition delta* (query delta) is derived from the old and the new definition and propagated with the ordinary delta rules, together with any data delta of the inputs.
+
+- **Old definition kept.** With the algebraic method, every materialization records the definition it was computed with: the SQL of each part (transform, completeness checks; mapping, holds), the input column types, the output schema and key, and the values of the parameters the SQL uses (`view_meta.def_json`, saved in the same transaction as the rows and the operator states). Values stay in the local store; stats report parameter *names* only.
+- **Matching.** The old and the new SQL are compiled to operator trees (operator naming is deterministic per statement, so equal SQL gives equal trees). The trees must have the same shape (operator kinds, output columns and affinities, scans, join kinds, number of groups/aggregates). An operator is *changed* when its SQL text differs or when a parameter it uses has a different value.
+- **Supported change: selection predicates.** For a changed σ with old predicate p_o and new predicate p_n, over its child's old state C_o and the child's delta ΔC:
+  Δσ = σ_{p_n}(ΔC) ⊎ σ_{p_n ∧ ¬p_o}(C_o) ⊖ σ_{p_o ∧ ¬p_n}(C_o).
+  Both predicates are evaluated in one SQL statement over C_o; the old values of the parameters are bound under renamed parameters (rendered from the predicate's expression tree, not by text substitution), and truth is taken NULL-safely (`CASE WHEN p THEN 1 ELSE 0 END`, the semantics of `WHERE`). The operators above apply their ordinary delta rules (σ, π, ⋈, ⟕, γ, δ), so simultaneous data deltas and several changed σ (e.g. the filter of a CTE referenced twice, and the same filter in a completeness check) are handled in one pass. Example: raising `lecture_no <= 9` to `<= 10` (by the parameter or by editing the literal) emits exactly the rows of lecture 10 from the stored state; nothing is re-read from the file system and nothing else is recomputed.
+- **Other changes are detected** (a changed projection, join condition or aggregate, a parameter used outside a σ, an added/removed σ, a different input/output schema, different parts): the operator states are rebuilt from the materialized inputs (never by reading the external system again), and the delta is the difference with the materialization (stats `definition_delta: "rebuilt: <reason>"`). This is always correct; only its cost differs.
+- **Cascade cut-off.** A view compares *its own* recorded definition, not the definition hash (which includes the hashes of the views it reads). When only an upstream definition changed, the view receives an ordinary data delta; when a definition changed but the result did not, the view's version is not bumped and every downstream view and flow is `none` (the target is not read).
+- Stats: `change` (`definition: true`, `parameters: [names]`), `definition_delta` (`query delta: N changed selection(s)` or `rebuilt: …`).
+- Correctness criterion: after the definition change plus any data change, the maintained result equals the full evaluation of the new definition over the new inputs, and the emitted delta equals new result − old result (unit tests over random data, `tests/unit/test_query_delta.py`).
+
 ### 7.4 Changes to definitions and params
-A view's state is associated with (view hash, values of the params that the view references). If either changes, the view is fully recomputed. The difference from the materialization is then passed downstream as ΔV. Example: changing `LECTURE_UP_TO` from 8 to 9 causes a full recomputation of published_materials, and ΔV is the single row for lecture 9.
+A view's state is associated with (view hash, values of the params that the view references). For the algebraic method a change is maintained as a query delta (§7.3b) or, when the change is not supported, by rebuilding the operator states from the materialized inputs; for the partition and full methods the view is fully recomputed. Either way the difference from the materialization is passed downstream as ΔV. Example: changing `LECTURE_UP_TO` from 9 to 10 is a query delta of published_materials, and ΔV is the single row for lecture 10. A base view whose definition or parameters changed is read again in full and diffed with its materialization. The propagation history of flows (P, baselines, bindings, pending keys) is keyed by flow and key, independent of definitions, and is never reset by a definition change.
 
 ### 7.5 Flow propagation (propagation: delta)
 1. Recursively maintain the sources incrementally and obtain ΔS.
@@ -322,6 +335,8 @@ A view's state is associated with (view hash, values of the params that the view
 6. P is committed (per key) when a write is verified (APPLIED, ALREADY_APPLIED, resolve) or when D = T is observed at plan time. Deletions are not written and are reported only once.
 
 `propagation: full` (the default) is the traditional external delta propagation. D is fully computed from a complete snapshot, and the difference from T is written.
+
+Since v0.9 the keys of ΔD are added to pending **in the same transaction** that saves D (step 3 is atomic with step 2): a failure between maintaining D and planning cannot lose a change.
 
 ### 7.6 Verified Initialization (`init-delta`)
 Initializes the propagated state for an existing target. **Unverified data is never treated as propagated.**
@@ -334,6 +349,23 @@ Initializes the propagated state for an existing target. **Unverified data is ne
 3. Record only the `match` keys in P and B. If unobservable columns (recorded/asserted, e.g. sha256) are involved, record them only when `--accept-unobservable` is given. Those columns are treated as provenance=asserted and are not called verified.
 4. Other keys are not recorded. In the next plan they go through the decision table as pending (e.g. initial_adoption conflict, insert).
 5. Report: the classification of each key and the names of the mismatching columns. For sensitive flows, only counts are shown.
+
+### 7.7 Persisted deltas and resumption (v0.9, D46)
+- Every version of a materialization logs, per changed key, the row before the change (`view_log`, written in the same transaction as the rows; the last 200 versions per view are kept).
+- Each consumer (derived view, flow mapping) records the input versions its state was computed from. When an input is ahead of that (the input was refreshed without this consumer, or the run failed after the input was saved), the consumer takes the unseen delta from the log (stats `resumed_inputs`) instead of rebuilding; only when the log does not cover the gap are the operator states rebuilt from the materialized inputs.
+- Unpropagated deltas of flows are the persisted pending keys (§7.5). Failed or interrupted writes remain in the operation journal and are resumed by applying their plan again (§9.3); `sync` does this automatically after approval (§7.8).
+
+### 7.8 Dependency graph and make-like synchronization (v0.9, D47)
+- Views and flows form a DAG (`dag.py`): a derived view depends on the views it reads, a flow on its sources and it writes its target. Cycles are definition errors. Maintenance visits the graph in dependency order: base views are read (data delta), derived views and flow mappings receive the deltas of their inputs and their own definition delta (§7.3b), and a node without input delta and without definition change is `none`.
+- `dejima sync --flow F` (and `make F`) brings the target of F up to date:
+  1. regenerate adapters whose definition changed (deterministic code generation; `compile`);
+  2. plan (dry-run): change detection along the graph and delta propagation; the report shows, per node, the maintenance mode, the number of changed rows and why (data changed, definition changed, parameters changed (names), upstream delta, query delta / rebuilt, resumed from the change log);
+  3. nothing pending → **NOOP** (the target is not read);
+  4. otherwise show the plan and ask for **explicit approval**: an interactive yes for the plan shown, or `--approve <plan-hash prefix>`; without a terminal and without `--approve`, nothing is written;
+  5. apply, then **verify** by planning again: the result must be NOOP;
+  6. a plan blocked only by the unfinished operations of one stopped plan offers to resume exactly that plan (finished operations and stages are skipped), then continues.
+- `dejima status [--flow F]` shows the graph in dependency order with the materialized versions, whether the definition or parameters changed since the last refresh (parameter names), and the pending keys, without reading any system.
+- The `Makefile` makes every flow in `configs/flows` a target (`make fs_to_cle`, `make plan-fs_to_cle`, `make status`); nothing in it is specific to an application.
 
 ---
 
@@ -483,6 +515,8 @@ ivm-check [--view V]                       # checks incremental result = full re
 init-delta --flow F [--accept-unobservable]   # verified initialization (§7.6)
 plan --flow F [--adopt]                    # dry-run. No writes
 apply --plan P --approve HASH8             # executes an approved plan. Resumes PARTIAL ops
+sync --flow F [--approve HASH] [--dry-run] # make-like: plan -> NOOP | show, approve (interactive or HASH), apply, verify (§7.8)
+status [--flow F]                          # dependency graph: versions, definition/parameter changes, pending keys
 resolve --op OP [--native-id ID | --not-created]
 compensate --op OP --approve OP8           # compensation (§9.4)
 verify --run R | credentials set|delete
@@ -491,6 +525,7 @@ verify --run R | credentials set|delete
 ## 14. Testing and Evaluation
 - Add a fictional application (CSV catalog → library system) through definitions alone, and confirm that the full cycle works without changing the core.
 - IVM oracle: after random sequences of changes, the result of incremental maintenance equals the result of full recomputation. Algebraic IVM (§7.3a) is tested at the operator level (an SQL subset and the SQL of the real definitions) and at the maintainer level (chains, strategy switching, fallback, state corruption). NOOP without reading the target. Number of external reads and number of rehashes.
+- Query delta (§7.3b): random data before and after a definition change; the maintained result equals the new definition's full evaluation and the emitted delta equals the difference. Make-like sync (§7.8): file added / modified, published range raised (parameter and SQL literal), file added together with a definition change, definition changes in the middle and at the end of a two-level chain, a definition change without effect (cascade stops, target not read), NOOP on re-run, resumption after a failed write and after a failure between view saves (change log), no write without approval.
 - Recovery: inject a failure after stage k (for every k), and confirm that after resuming or compensating there is exactly one item in the desired state (or zero).
 - Verify the actual definitions against mocks of the real structures (CLE's outline, Document, the virtually scrolled grade grid, KOAN's iframe).
 - Evaluation metrics: number of definition lines, amount of generated code, number of core changes, read accuracy, number of erroneous updates, number of writes (compared with a full rewrite), number and cost of external reads, number of writes on re-run, stop rate on UI changes, conflict detection, recovery success rate.
@@ -538,3 +573,6 @@ verify --run R | credentials set|delete
 | D42 | stages, stage journal, resumption, compensation, unfinished_operation | 9.2–9.4, 9.6 |
 | D43 | final_grades (grading formula in a derived view), update_batch | 9.5, 12 |
 | D44 | algebraic IVM: SQL → relational algebra → Z-set delta rules (no partition key declaration needed). Execution strategy `--ivm` separated from definitions; unsupported SQL detected with fallback | 7.3a, 13 |
+| D45 | query delta: the old definition is kept with the materialization; selection-predicate changes are propagated as deltas, other changes rebuild from the materialized inputs; the cascade compares each node's own definition | 7.3b, 7.4 |
+| D46 | per-version change log of materializations; consumers resume unseen deltas from it; pending keys saved atomically with D | 7.5, 7.7 |
+| D47 | dependency DAG of views and flows; `sync` (plan → NOOP or approval → apply → verify, resume of stopped plans), `status`, Makefile | 7.8, 13 |

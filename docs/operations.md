@@ -1,6 +1,27 @@
 # Operations
 
-## Normal flow
+## Daily use: make-like synchronization (v0.9)
+
+`make fs_to_cle` (or `.\scripts\dejima.ps1 sync --flow fs_to_cle` without GNU make) does everything below in one command:
+
+1. Regenerates adapters whose View definition changed (deterministic code generation).
+2. Plans (dry-run). The report "changes detected" lists, along the dependency graph, each view / flow with its
+   maintenance mode, the number of changed rows and why: data changed (files added / modified / removed), definition
+   changed, parameters changed (names only), upstream delta, query delta / rebuilt, resumed from the change log.
+3. Nothing pending -> `NOOP: ... is up to date (target not read)`, nothing else happens.
+4. Otherwise the plan is shown and you are asked `Apply N operation(s) ...? [y/N]`. Only `y` applies **this** plan.
+   Without a terminal (scheduled runs, pipes) nothing is applied; the command prints
+   `dejima sync --flow F --approve <plan-hash prefix>` for a reviewed plan (`make F APPROVE=<prefix>`).
+5. Applies, then verifies by planning again: `verify: NOOP` is expected.
+6. If a write failed or was interrupted, run the same command again: the plan blocked by the unfinished operation is
+   offered for resumption (finished operations and stages are skipped), then synchronization continues.
+
+Typical changes: add or replace a PDF in the folder (one update / insert); raise `LECTURE_UP_TO` in the local
+`params.yaml` (e.g. 9 -> 10: a query delta, exactly the new lecture is inserted). `make plan-fs_to_cle` shows the plan
+only; `make status` shows versions, definition / parameter changes and pending keys without reading any system.
+The same commands work for every flow (`make cle_to_koan`: grade values are never printed; KOAN finalization stays forbidden).
+
+## Normal flow (individual commands)
 
 1. `plan --flow F` - fully reads the source/target, computes the delta and displays it (dry-run, no writes).
    Displayed: scope, operations (old value -> new value), conflicts, holds (reason for holding), kept (manual changes preserved),

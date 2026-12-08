@@ -1,4 +1,4 @@
-# IMPLEMENTATION_STATUS — Dejima-web v0.8.1
+# IMPLEMENTATION_STATUS — Dejima-web v0.9
 
 Shared information log for ChatGPT / the responsible instructor / Claude Code. Design decisions, design changes, progress, test results and open issues are recorded here.
 **The current state and the list of open issues are in §10 (as of the end of Phase 2).** §1–§9 are a chronological record, and the "open" items in them reflect the situation at that time (§10 sorts out which were resolved and which remain).
@@ -453,3 +453,39 @@ All documentation registered on GitHub was unified in English; v0.8.1 = v0.8 + t
 - Version: `pyproject.toml` / `dejima.__version__` = 0.8.1.
 - From now on, documentation, code comments and commit messages on GitHub are written in English.
 - Test results (v0.8.1): unit tests 93 passed (including the genericity check and loading/compiling of the real definitions; `validate` OK). No functional change from v0.8, so the browser-based mock end-to-end tests were not rerun; v0.8: 237 passed, 2 skipped.
+
+## 13. v0.9: Make-like incremental synchronization (2026-12-08)
+Goal: daily use of Dropbox folder -> CLE with one command, with deltas of data **and of view definitions**. Design: DEJIMA_DESIGN.md §7.3b, §7.4, §7.7, §7.8, §13 (D45-D47).
+
+### 13.1 Implementation
+| Requirement | Implementation |
+|---|---|
+| 1. Sync interface | `dejima sync --flow F [--approve P] [--dry-run]` (`sync.py`, generic): regenerate stale adapters -> plan -> NOOP, or show plan -> explicit approval (interactive `y` for the plan shown, or a plan-hash prefix) -> apply -> verify (a new plan must be NOOP). A plan blocked only by the unfinished operations of one stopped plan offers to resume that plan first. `Makefile`: every flow in `configs/flows` is a target (`make fs_to_cle`, `make plan-<flow>`, `make status`, `APPROVE=`). `dejima status [--flow F]` |
+| 2. Change detection | Base-view data (files added / modified / removed: snapshot / `stat` deltas), view-definition files and parameter values (each materialization records the definition it was computed with, `view_meta.def_json`), upstream deltas. Reported per node in dependency order ("changes detected": mode, changed rows, reasons; parameter names only) |
+| 3. Incremental view definition maintenance | `zset.definition_changes` matches the old and new operator trees; a changed σ (text or parameter values) emits σ_new(ΔC) ⊎ σ_{new∧¬old}(C_old) ⊖ σ_{old∧¬new}(C_old) (old parameters bound under renamed names, NULL-safe), the operators above apply their delta rules, so data and query deltas are handled together. Other changes (projection, join, aggregate, added/removed σ, schema, parts) are detected: rebuilt from the materialized inputs (stats `definition_delta: rebuilt: <reason>`) |
+| 4. Multi-level DAG | `dag.py` (inputs, writes, topological order, downstream; cycles are definition errors). Each node compares its own recorded definition (not the transitive definition hash): an upstream definition change reaches downstream as a data delta; a definition change without effect does not bump the version and downstream nodes are `none` (target not read). Propagation history (P, baselines, bindings, pending) is keyed by flow and key and is untouched by definition changes. Unpropagated deltas: pending keys now saved atomically with D; per-version change log `view_log` (last 200 versions) from which a consumer that missed versions resumes (stats `resumed_inputs`) |
+
+- `sqlalg`: σ operators keep their predicate expression (`pexpr`) for rendering with renamed parameters; operator naming is now deterministic per statement (it was a process-wide counter, so equal SQL compiled twice gave different column names).
+- Fixed (found by `sync --approve`): a flow's D loaded from the store was padded with all target columns while a freshly computed D had the mapping's columns only, so the same plan had different hashes in consecutive runs. D is now loaded as stored.
+- State migration: a materialization saved before v0.9 (no recorded definition) gets its definition recorded at the next run whose state hash is unchanged (no recomputation).
+
+### 13.2 Design decisions
+- Only selection-predicate changes are maintained as query deltas (the requested scope); every other definition change is detected and handled by rebuilding the operator states from the **materialized inputs** (correct, no external re-read).
+- Old definitions are kept as SQL + types + parameter values and recompiled when needed (no pickled trees); values stay in the local store, stats carry parameter names only.
+- `sync` never approves implicitly: no terminal and no `--approve` -> nothing is written. An approval given for a resumed plan does not extend to a new plan in the same run.
+- A base view whose definition or parameters changed is still read in full (its file-hash cache is reused only when the definition is unchanged).
+
+### 13.3 Verification
+- Unit (`tests/unit/test_query_delta.py`, 30): 11 definition changes (parameter up/down, literal edit, predicate replaced, NULL parameter, CTE filter used twice, parameter -> literal, filter above a join, HAVING, filter below an aggregate, unused parameter) × with/without a simultaneous random data delta × 8 seeds: maintained result = SQLite evaluation of the new definition, emitted delta = new - old; raising a bound emits exactly the entering rows; 7 kinds of unsupported definition change are detected.
+- Integration (`tests/integration/test_sync.py`, 16), fs_to_cle on the mock CLE editor with the real definitions: NOOP without reading the target; file added (new version -> one update), file modified (one update, asserted); range 4 -> 5 by parameter (one insert, query delta over 4 changed σ: CTE used twice in the transform and in the completeness check; flow `algebraic`; P and baselines of the other keys unchanged); range by editing the SQL literal; lowering the range (nothing deleted); files added together with a range change (update + insert); failed insert resumed by the next sync (no second document); no write without approval, then approval by hash; failure between view saves resumed from the change log. Fictional two-level chain: upstream definition change cascades as a data delta; downstream definition change leaves upstream `none`; definition change without effect stops the cascade (target not read); data + definitions at once (ivm-check oracle OK); unsupported change (projection) rebuilt safely. CLI: NOOP output, non-interactive refusal, `status`.
+- Real systems (plan / dry-run only; no apply; output reduced to counts and modes):
+  - fs_to_cle with the current parameters: NOOP, CLE not read (definitions recorded on the existing state).
+  - fs_to_cle with `DEJIMA_PARAM_LECTURE_UP_TO=10` (environment only, no file changed): published_materials `algebraic` with `query delta: 4 changed selection(s)`, fs_materials changed 0, flow +1: **exactly one insert, lecture 10**; not applied. Run again with the configured value: NOOP, 0 pending keys.
+  - cle_to_koan (counts only): NOOP (CLE grades had changed since the last run; 39 keys held), no write proposals.
+- `make` is not installed on the development machine: the Makefile was not executed (the same commands via `scripts/dejima.ps1` were).
+- Test results (v0.9): see §13.4.
+
+### 13.4 Test results
+- Full suite: **283 passed, 2 skipped** in 3470 s (2026-12-08, Windows 11, Python 3.12.10). Skips are environment-dependent (Windows credential store test, symlink permission).
+- New in v0.9: unit `test_query_delta.py` 30 passed; integration `test_sync.py` 16 passed (1166 s on its own).
+

@@ -731,6 +731,15 @@ def render(e: E) -> str:
     raise Unsupported(f"internal: {type(e).__name__}")
 
 
+def render_renamed(e: E, rename: dict[str, str]) -> str:
+    """render() with parameters renamed (old and new values of one parameter bound in the same statement)."""
+    return render(walk(e, lambda x: Param(rename[x.name]) if isinstance(x, Param) and x.name in rename else None))
+
+
+def params_of(e: E) -> set[str]:
+    return {x.name for x in nodes(e) if isinstance(x, Param)}
+
+
 def affinity(e: E) -> str | None:
     """SQLite affinity of an expression: a bare column keeps its column's; CAST has its type's; else none."""
     while isinstance(e, Paren):
@@ -795,7 +804,6 @@ def nodes(e):
 
 
 # ====================================================================== algebra
-_ids = itertools.count(1)
 
 
 @dataclass
@@ -821,6 +829,7 @@ class Scan(Node):
 class Select(Node):
     child: Node = None
     pred: str = ""
+    pexpr: object = None                          # the resolved predicate (for rendering it with renamed parameters)
 
     @property
     def children(self):
@@ -915,6 +924,7 @@ class Builder:
     def __init__(self, inputs: dict[str, dict[str, str | None]]):
         self.inputs = {k.lower(): (k, v) for k, v in inputs.items()}
         self.params: set[str] = set()
+        self._ids = itertools.count(1)  # per statement: the same SQL always yields the same operator tree
 
     def build(self, sql: str) -> tuple[Node, list[str]]:
         q = Parser(sql).parse()
@@ -942,7 +952,7 @@ class Builder:
         if isinstance(ref, TableRef):
             lname = ref.name.lower()
             alias = ref.alias.lower()
-            uid = next(_ids)
+            uid = next(self._ids)
             if lname in env:
                 cq, cenv = env[lname]
                 node, names = self.query(cq, cenv, None)
@@ -955,7 +965,7 @@ class Builder:
             return node, [(alias, c.lower(), c, f, a) for f, (c, a) in zip(flat, cols.items())]
         if isinstance(ref, SubqRef):
             node, names = self.query(ref.q, env, None)
-            return self._rename(node, names, ref.alias.lower(), next(_ids))
+            return self._rename(node, names, ref.alias.lower(), next(self._ids))
         if isinstance(ref, JoinRef):
             ln, le = self.relation(ref.left, env, outer)
             rn, re_ = self.relation(ref.right, env, outer)
@@ -1008,13 +1018,13 @@ class Builder:
             node = Join(cols=node.cols + sub_node.cols, aff={**node.aff, **sub_node.aff}, left=node, right=sub_node,
                         kind="left", cond=cond, scalar=cond is None)
         if where is not None:
-            node = Select(cols=list(node.cols), aff=dict(node.aff), child=node, pred=render(where))
+            node = Select(cols=list(node.cols), aff=dict(node.aff), child=node, pred=render(where), pexpr=where)
         if aggregated:
             node, items = self._aggregate(node, b, items, scope, env)
         names = [n for _, n in items]
         if not scalar and any(n is None for n in names):
             raise Unsupported("an output expression without an alias (its column name is SQLite's choice)")
-        flat = [f"__o{next(_ids)}" for _ in items]
+        flat = [f"__o{next(self._ids)}" for _ in items]
         node = Project(cols=flat, aff={f: affinity(e) for f, (e, _) in zip(flat, items)}, child=node,
                        exprs=[render(e) for e, _ in items])
         if b.distinct:
@@ -1026,7 +1036,7 @@ class Builder:
         having = self.resolve(b.having, scope, env) if b.having is not None else None
         gkeys = [render(g) for g in groups]
         aggs: list[str] = []
-        gflat = [f"__g{next(_ids)}" for _ in groups]
+        gflat = [f"__g{next(self._ids)}" for _ in groups]
         aflat: list[str] = []
 
         def lift(e):
@@ -1039,7 +1049,7 @@ class Builder:
                     s = render(x)
                     if s not in aggs:
                         aggs.append(s)
-                        aflat.append(f"__a{next(_ids)}")
+                        aflat.append(f"__a{next(self._ids)}")
                     return Ref(aflat[aggs.index(s)], None)
                 if not isinstance(x, (Lit, Param)):
                     s = render(x)
@@ -1058,7 +1068,7 @@ class Builder:
                           child=node, groups=gkeys, aggs=aggs)
         out = gnode
         if new_having is not None:
-            out = Select(cols=list(out.cols), aff=dict(out.aff), child=out, pred=render(new_having))
+            out = Select(cols=list(out.cols), aff=dict(out.aff), child=out, pred=render(new_having), pexpr=new_having)
         return out, new_items
 
     # -- scalar subqueries
@@ -1112,15 +1122,15 @@ class Builder:
                 w = local[0]
                 for c in local[1:]:
                     w = Bin("AND", w, c)
-                node = Select(cols=list(node.cols), aff=dict(node.aff), child=node,
-                              pred=render(self.resolve(w, iscope0, env)))
+                wr = self.resolve(w, iscope0, env)
+                node = Select(cols=list(node.cols), aff=dict(node.aff), child=node, pred=render(wr), pexpr=wr)
             item_r = self.resolve(item, iscope0, env)
             grouped = SelectBlock(False, [], None, None, [il for il, _ in corr], None)
             agg_node, agg_items = self._aggregate(node, grouped, [(item_r, "__v")], iscope0, env)
             # γ outputs the group keys first: project keys, the value and a "matched" marker
             gref = [Ref(c, agg_node.aff.get(c)) for c in agg_node.cols[:len(corr)]]
-            kflat = [f"__k{next(_ids)}" for _ in corr]
-            vflat, hflat = f"__v{next(_ids)}", f"__h{next(_ids)}"
+            kflat = [f"__k{next(self._ids)}" for _ in corr]
+            vflat, hflat = f"__v{next(self._ids)}", f"__h{next(self._ids)}"
             pnode = Project(cols=kflat + [vflat, hflat],
                             aff={**{k: affinity(g) for k, g in zip(kflat, gref)}, vflat: None, hflat: None},
                             child=agg_node, exprs=[render(g) for g in gref] + [render(agg_items[0][0]), "1"])
@@ -1131,7 +1141,7 @@ class Builder:
             return Case(None, [(Post("ISNULL", Ref(hflat, None)), _empty_value(item_r))], Ref(vflat, None))
         # uncorrelated: the relation of the subquery, at most one row, joined with ON 1
         node, names = self.block(b, inner_env, None, scalar=True)
-        vflat = f"__s{next(_ids)}"
+        vflat = f"__s{next(self._ids)}"
         pnode = Project(cols=[vflat], aff={vflat: node.aff.get(node.cols[0])}, child=node,
                         exprs=[render(Ref(node.cols[0], node.aff.get(node.cols[0])))])
         subs.append((pnode, None))
