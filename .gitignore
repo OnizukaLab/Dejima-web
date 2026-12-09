@@ -17,3 +17,7 @@ logs/
 .env.*
 discovery/
 *.sqlite3
+
+# demo videos and narration outputs in the repository root (the published video is docs/media/)
+/*.mp4
+/*.timing.json
