@@ -9,7 +9,7 @@ A prototype of a generic platform that exposes existing applications (file syste
 
 ## Demo video
 
-[![Dejima-web v0.9 demo: Dropbox -> CLE (click to play)](docs/media/Dejima_web_Demo_v09_poster.png)](docs/media/Dejima_web_Demo_v09.mp4)
+https://github.com/user-attachments/assets/5485d601-41df-429f-ad0a-517fe1f38361
 
 [`docs/media/Dejima_web_Demo_v09.mp4`](docs/media/Dejima_web_Demo_v09.mp4) (2 min 22 s, Japanese narration and subtitles):
 the research overview, then the daily Dropbox -> CLE synchronization with `make`: raising the lecture range from 9 to 10
