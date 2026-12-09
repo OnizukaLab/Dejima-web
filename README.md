@@ -7,6 +7,16 @@ A prototype of a generic platform that exposes existing applications (file syste
 - Implementation status, design decisions, test results, open issues: [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) (current state and the list of open issues: §10)
 - Operations and safety: [`docs/operations.md`](docs/operations.md), [`docs/security.md`](docs/security.md); survey of the real sites' structures: [`docs/ui-discovery.md`](docs/ui-discovery.md)
 
+## Demo video
+
+[![Dejima-web v0.9 demo: Dropbox -> CLE (click to play)](docs/media/Dejima_web_Demo_v09_poster.png)](docs/media/Dejima_web_Demo_v09.mp4)
+
+[`docs/media/Dejima_web_Demo_v09.mp4`](docs/media/Dejima_web_Demo_v09.mp4) (2 min 22 s, Japanese narration and subtitles):
+the research overview, then the daily Dropbox -> CLE synchronization with `make`: raising the lecture range from 9 to 10
+plans exactly one insert (lecture 10, hidden from students), the approved plan is applied and verified, and the rerun is a NOOP.
+The screens are reconstructions of the actual operation (not recordings of the real sites), and the narration is
+AI-synthesized speech (OpenAI TTS), as stated in the video.
+
 ## Research goal
 
 Data of individuals and organizations is scattered over many systems, including web applications without APIs.
