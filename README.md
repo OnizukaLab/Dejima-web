@@ -31,17 +31,18 @@ be safe: no duplicates, no unintended changes, and a way to recover when a multi
 
 ## Demo Videos
 
+[Open the video player](https://onizukalab.github.io/Dejima-web/) — watch in the browser, with captions, chapter navigation and MP4 download.
+
 | Language | Video | Narration | Captions |
 | --- | --- | --- | --- |
-| English | [▶ Watch in English](docs/demo/en.md) | [English transcript](docs/demo/narration_en.md) | [English SRT](docs/media/Dejima_web_Demo_v09_EN.srt) |
-| Japanese | [▶ Watch in Japanese](docs/demo/ja.md) | [Japanese transcript](docs/demo/narration_ja.md) | [Japanese SRT](docs/media/Dejima_web_Demo_v09.srt) |
+| English | [▶ Watch in English](https://onizukalab.github.io/Dejima-web/en.html) | [English transcript](docs/demo/narration_en.md) | [English SRT](docs/media/Dejima_web_Demo_v09_EN.srt) |
+| Japanese | [▶ Watch in Japanese](https://onizukalab.github.io/Dejima-web/ja.html) | [Japanese transcript](docs/demo/narration_ja.md) | [Japanese SRT](docs/media/Dejima_web_Demo_v09.srt) |
 
 The video presents the research overview and the daily Dropbox -> CLE synchronization with `make`: raising the lecture
 range from 9 to 10 plans exactly one insert (lecture 10, hidden from students), the approved plan is applied and verified,
-and the rerun is a NOOP. Each player page has chapters, captions and an MP4 download. The English edition (2 min 49 s)
-has English slides, narration and subtitles; the Japanese edition is 2 min 22 s. The narration is AI-synthesized speech
-and the screens are reconstructions of the actual operation, as stated in the videos. The player pages are Markdown pages
-in this repository ([`docs/demo/`](docs/demo/README.md)).
+and the rerun is a NOOP. English edition: 2 min 49 s, 1920 × 1080, English slides, narration and captions (CLE and file
+names shown in English translation). Japanese edition: 2 min 22 s, 1280 × 720. The narration is AI-synthesized speech and
+the screens are reconstructions of the actual operation, as stated in the videos.
 
 ## Key Technical Contributions
 
@@ -182,4 +183,4 @@ Future work (not implemented):
 - Implementation status, design decisions, test results, open issues: [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) (open issues: §10)
 - Operations (daily commands, changing parameters and View definitions): [`docs/operations.md`](docs/operations.md)
 - Safety: [`docs/security.md`](docs/security.md); survey of the real sites' structures: [`docs/ui-discovery.md`](docs/ui-discovery.md)
-- Demo videos: [`docs/demo/`](docs/demo/README.md); generators: [`scripts/demo/build_demo_en.py`](scripts/demo/build_demo_en.py) (English), [`scripts/demo/tts_narration.py`](scripts/demo/tts_narration.py) and [`scripts/demo/captions_ja.py`](scripts/demo/captions_ja.py) (Japanese)
+- Demo videos: [video site](https://onizukalab.github.io/Dejima-web/) (GitHub Pages, served from `docs/`); generators: [`scripts/demo/build_demo_en.py`](scripts/demo/build_demo_en.py) (English video), [`scripts/demo/tts_narration.py`](scripts/demo/tts_narration.py) and [`scripts/demo/captions_ja.py`](scripts/demo/captions_ja.py) (Japanese narration and captions), [`scripts/demo/build_pages.py`](scripts/demo/build_pages.py) (video site)

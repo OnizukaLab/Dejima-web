@@ -2,7 +2,8 @@
 
 The slides re-create the design of the Japanese demo (Dejima_web_Demo_v09.mp4) in HTML and are rendered with Playwright
 (1920 x 1080). Each cue is one narration sentence = one subtitle = one TTS call, so slides, speech and subtitles are
-aligned by construction. Japanese text appears only where it is real data (CLE document titles and PDF file names).
+aligned by construction. All text is English; CLE document titles and file names are shown in English translation
+(the real CLE documents and files are not changed).
 
     python scripts/demo/build_demo_en.py [--voice en-US-AvaNeural] [--rate +5%] [--keep-frames DIR]
 
@@ -28,8 +29,9 @@ LEAD, GAP, TAIL = 0.6, 0.35, 0.9   # silence before the first cue of a scene / b
 LABEL = "Narration: AI-synthesized voice"
 FOOT_RESEARCH = "Dejima-web v0.9 &nbsp;|&nbsp; Bidirectional Integration of Personal Data and Applications"
 FOOT_DEMO = "Dejima-web v0.9 &nbsp;|&nbsp; Reconstructed operation: not a recording of the real sites"
-# pronunciation only (the subtitle keeps the written form)
-SAY = [("Dejima-web", "Dejima web"), ("CLE", "C L E"), ("LLM", "L L M"), ("NOOP", "no-op")]
+# pronunciation only (the subtitle keeps the written form). "Dejeema" is read like the Japanese "de-ji-ma";
+# the plain spelling "Dejima" is read like "de-jai-ma" (checked with the Windows Japanese speech recognizer)
+SAY = [("Dejima-web", "Dejeema web"), ("Dejima", "Dejeema"), ("CLE", "C L E"), ("LLM", "L L M"), ("NOOP", "no-op")]
 
 
 def e(s: str) -> str:
@@ -84,10 +86,11 @@ def body_flow(st):
 
 
 def body_demo(st):
-    files = ["第7回：講義資料.pdf", "第8回：講義資料.pdf", "第9回：講義資料.pdf", "第10回：6章.pdf", "第11回：講義資料.pdf"]
-    rows = "".join(f'<div class="frow{" new" if "10" in f else ""}"><span class="ja">{f}</span><span class="ft">PDF</span></div>'
+    files = ["Lecture 7 - Materials.pdf", "Lecture 8 - Materials.pdf", "Lecture 9 - Materials.pdf",
+             "Lecture 10 - Chapter 6.pdf", "Lecture 11 - Materials.pdf"]
+    rows = "".join(f'<div class="frow{" new" if "10" in f else ""}"><span>{f}</span><span class="ft">PDF</span></div>'
                    for f in files)
-    cle = "".join(f'<div class="item"><span class="ja">{n} 講義資料</span></div>' for n in (9, 8, 7, 6))
+    cle = "".join(f'<div class="item"><span>Lecture {n} Materials</span></div>' for n in (9, 8, 7, 6))
     return ('<div class="row2"><div class="panel w55"><div class="phead">Dropbox / Lecture materials</div>'
             f'<div class="pbody"><div class="fhead"><span>Name</span><span class="ft">Type</span></div>{rows}</div></div>'
             '<div class="gap"></div><div class="panel w45"><div class="phead">CLE / Course content (mock screen)</div>'
@@ -109,7 +112,7 @@ def term(lines: list[str], big=False) -> str:
 
 PS_PLAN = '<div class="t">PS&gt; make plan-fs_to_cle</div>'
 PS_FLOW = '<div class="t dim">Flow: fs_to_cle</div><div class="t ok">INSERT  1   |   unchanged  9</div>'
-PS_ITEM = ('<div class="t titem"><span class="ja"> + 10 講義資料 / 第10回：6章.pdf</span></div>'
+PS_ITEM = ('<div class="t titem"> + Lecture 10 Materials / Lecture 10 - Chapter 6.pdf</div>'
            '<div class="t">  visibility: HIDDEN</div>')
 PS_SYNC = '<div class="t">PS&gt; make fs_to_cle</div>'
 
@@ -127,9 +130,9 @@ def body_apply(st):
 
 
 def body_result(st):
-    rows = ['<div class="rrow new"><span class="ja b">10 講義資料</span><span class="ja">第10回：6章.pdf</span>'
+    rows = ['<div class="rrow new"><span class="b">Lecture 10 Materials</span><span>Lecture 10 - Chapter 6.pdf</span>'
             '<span class="state hid">HIDDEN</span></div>']
-    rows += [f'<div class="rrow"><span class="ja">{n} 講義資料</span><span></span><span class="state">Settings kept</span></div>'
+    rows += [f'<div class="rrow"><span>Lecture {n} Materials</span><span></span><span class="state">Settings kept</span></div>'
              for n in (9, 8, 7, 6)]
     return ('<div class="panel full"><div class="phead">CLE / Course content (mock screen)</div>'
             f'<div class="pbody">{"".join(rows)}</div></div>')
