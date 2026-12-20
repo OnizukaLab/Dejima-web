@@ -22,13 +22,6 @@ be safe: no duplicates, no unintended changes, and a way to recover when a multi
 - changes of data *and* of view definitions are maintained incrementally as deltas and translated into updates of the
   target application, with planning, approval, verification and recovery.
 
-**Design principles.**
-
-- Application-specific processing is confined to View definitions (RVDL) and the adapters generated from them; the generic core contains none.
-- LLMs are used to generate and maintain View definitions and adapters; ordinary update propagation is executed by deterministic programs.
-- Updates to real systems are verified by a dry-run (plan), and only approved plans are executed.
-- Credentials and personal data stay local; they are passed neither to shared folders nor to LLMs.
-
 ## Demo Videos
 
 [Open the video player](https://onizukalab.github.io/Dejima-web/) — watch in the browser, with captions, chapter navigation and MP4 download.
@@ -65,6 +58,12 @@ the screens are reconstructions of the actual operation, as stated in the videos
                        locator manifest)        algebraic IVM)             approve -> apply
 ```
 
+Update propagation is executed deterministically without requiring LLM inference at runtime.
+Application-specific processing is confined to View definitions (RVDL), locator manifests and flow mappings, and to the
+adapters that the compiler generates from them; the generic core (`src/dejima`) contains none. View definitions are
+written by developers (an LLM coding assistant can help draft them during development); Dejima-web itself has no built-in
+LLM-based generation of definitions.
+
 | Component | Role |
 |---|---|
 | RVDL (`configs/views/*.yaml`, JSON Schemas in `schemas/`) | schema, primary key, scope, read plan, write plan (stages and compensation), completeness checks, sensitivity. Checked statically by `validate` |
@@ -75,7 +74,7 @@ the screens are reconstructions of the actual operation, as stated in the videos
 | dependency graph / sync (`dag.py`, `sync.py`, `Makefile`) | views and flows as a DAG; `sync` / `make <flow>` detects changes of data, definitions, parameters and upstream deltas -> NOOP (without reading the target), or plan -> approval -> apply -> verify. Pending keys and a per-version change log are persisted; a failed run is resumed by the next `sync` |
 | update propagation (`planner.py`, `executor.py`) | compares the desired state given by the flow's SQL mapping with the target by a per-key decision table: inserts and updates, holds (with reasons), conflicts (concurrent, initial adoption, unmanaged duplicate, target missing). Plan hash approval, readback verification, production gate |
 | recovery and compensation (`runtime.py`, `store.py`) | stage journal of multi-step writes, resumption, manual resolution of UNKNOWN operations, compensation of PARTIAL operations |
-| state (`%LOCALAPPDATA%\dejima`) | state.db (materializations, baselines, bindings, journal, plans, IVM operator states), browser profile, logs, `params.yaml`. Locations inside shared folders are refused. Values of `safety.sensitive` views go to local logs only |
+| state (`%LOCALAPPDATA%\dejima`) | state.db (materializations, baselines, bindings, journal, plans, IVM operator states), browser profile, logs, `params.yaml` |
 
 ## Applications
 
@@ -135,12 +134,16 @@ The CLI (`.\scripts\dejima.ps1 <subcommand>`; where script execution is disabled
 .\scripts\dejima.ps1 compensate --op <OP_ID> --approve <first 8 characters of the OP_ID>
 .\scripts\dejima.ps1 discover --view cle_lectures   # headed browser for signing in and surveying structures
 .\scripts\dejima.ps1 credentials set --name <NAME>  # ID / password for automatic sign-in, in the OS credential store
-.\scripts\dejima.ps1 --reveal plan --flow cle_to_koan     # only on your own machine: show values of sensitive views
+.\scripts\dejima.ps1 --reveal plan --flow cle_to_koan     # show values of sensitive views (see below)
 ```
 
-For `safety.sensitive: true` views (the grade-related ones), student IDs, grades and error details are not printed to the
-console but written to `%LOCALAPPDATA%\dejima\logs\`. Run grade pulls/plans on your own machine and do not pass them into
-conversations with AI assistants.
+Credentials and sensitive data are managed locally and are never sent to LLMs or stored in shared folders:
+
+- Sign-in IDs and passwords are kept only in the OS credential store (`credentials set`, interactive input only).
+- The runtime state, browser profile and logs live in `%LOCALAPPDATA%\dejima`; state locations inside shared folders are refused.
+- For `safety.sensitive: true` views (the grade-related ones), student IDs, grades and error details are not printed to the
+  console but written to `%LOCALAPPDATA%\dejima\logs\`; use `--reveal` to show them only on your own machine.
+- Run grade pulls and plans on your own machine, and do not pass their output into conversations with AI assistants.
 
 ## Implementation and Tests
 
@@ -149,7 +152,7 @@ Implemented in v0.9.1 (details, design decisions and the history of real-site ru
 - RVDL with static checking and adapter generation; derived views chained over several levels.
 - Algebraic IVM for Selection, Projection, Join, Left Join, Group-by / Aggregation, Distinct, UNION ALL and decorrelated scalar subqueries; insert / delete / update handled uniformly as Z-sets.
 - Query deltas for changes of selection conditions (SQL literals or parameters, e.g. `lecture_no <= 9` -> `<= 10`), also together with data deltas; the cascade stops where a view's result did not change.
-- Make-like synchronization, delta-based update propagation with approval and readback verification, recovery and compensation, protection of sensitive data.
+- Make-like synchronization, delta-based update propagation with approval and readback verification, recovery and compensation, local handling of credentials and sensitive data.
 
 ```powershell
 .\scripts\test.ps1 -q     # or: make test
@@ -175,7 +178,7 @@ Future work (not implemented):
 
 - **Bidirectional synchronization** between applications, with conflict detection and resolution.
 - **Automatic derivation of inverse update procedures**, i.e. deriving write procedures (view-update translations) from read definitions instead of declaring them by hand.
-- Propagation of deletions, API drivers, applying the platform to new applications, LLM support for generating View and adapter definitions, and performance evaluation.
+- Propagation of deletions, API drivers, applying the platform to new applications, built-in LLM assistance for drafting View definitions (RVDL), and performance evaluation.
 
 ## Documentation
 
