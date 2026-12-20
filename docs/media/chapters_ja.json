@@ -1,0 +1,42 @@
+[
+ {
+  "start": 0.0,
+  "title": "研究の目的"
+ },
+ {
+  "start": 14.481,
+  "title": "主な貢献"
+ },
+ {
+  "start": 31.619,
+  "title": "処理の流れ"
+ },
+ {
+  "start": 48.375,
+  "title": "デモ：Dropbox → CLE"
+ },
+ {
+  "start": 65.742,
+  "title": "View 条件の変更"
+ },
+ {
+  "start": 77.802,
+  "title": "make による dry-run"
+ },
+ {
+  "start": 91.281,
+  "title": "承認と反映"
+ },
+ {
+  "start": 102.303,
+  "title": "CLE への登録結果"
+ },
+ {
+  "start": 113.98,
+  "title": "再実行：NOOP"
+ },
+ {
+  "start": 124.037,
+  "title": "まとめと今後の課題"
+ }
+]

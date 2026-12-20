@@ -1,0 +1,131 @@
+1
+00:00:00,600 --> 00:00:03,614
+This narration is AI-synthesized.
+
+2
+00:00:03,614 --> 00:00:10,348
+Today, tool integration mostly reads data from apps such as Slack, Gmail and Dropbox.
+
+3
+00:00:10,348 --> 00:00:16,050
+An LLM can combine these sources, but updating other tools is still done by hand.
+
+4
+00:00:16,050 --> 00:00:22,162
+Dejima-web keeps existing applications and extends integration to update propagation.
+
+5
+00:00:23,262 --> 00:00:25,916
+There are four main contributions.
+
+6
+00:00:25,916 --> 00:00:32,914
+First, web applications become relational views, with adapters generated from declarations.
+
+7
+00:00:32,914 --> 00:00:38,208
+Second, views are composed in several stages, defined in SQL.
+
+8
+00:00:38,208 --> 00:00:43,310
+Third, changes to data and to view conditions are computed as deltas.
+
+9
+00:00:43,310 --> 00:00:49,278
+Fourth, updates are propagated safely, through planning, approval and verification.
+
+10
+00:00:50,378 --> 00:00:52,624
+Let's look at the processing flow.
+
+11
+00:00:52,624 --> 00:00:57,294
+Base views read from the sources feed derived views defined in SQL.
+
+12
+00:00:57,294 --> 00:01:01,268
+A flow maps the result to writes on the target application.
+
+13
+00:01:01,268 --> 00:01:06,444
+At each stage, only the deltas are computed and passed downstream.
+
+14
+00:01:07,544 --> 00:01:13,486
+Next, the application: lecture materials in Dropbox are registered in CLE.
+
+15
+00:01:13,486 --> 00:01:17,412
+CLE is the university's learning management system.
+
+16
+00:01:17,412 --> 00:01:24,052
+Dropbox already holds the PDF for lecture ten, but CLE has lectures only up to nine.
+
+17
+00:01:25,152 --> 00:01:30,734
+In the configuration file, we raise the published range from lecture nine to ten.
+
+18
+00:01:30,734 --> 00:01:34,900
+Newly registered documents are set to be hidden from students.
+
+19
+00:01:34,900 --> 00:01:39,932
+From the old and the new condition, the query delta is lecture ten only.
+
+20
+00:01:41,032 --> 00:01:44,718
+First, a make command performs a dry run.
+
+21
+00:01:44,718 --> 00:01:49,196
+It plans one insert, and the nine registered documents are unchanged.
+
+22
+00:01:49,196 --> 00:01:53,580
+Only lecture ten is inserted, and it will be hidden from students.
+
+23
+00:01:54,680 --> 00:01:58,750
+The sync command shows the update plan and asks for approval.
+
+24
+00:01:58,750 --> 00:02:02,748
+CLE is updated only after the user approves.
+
+25
+00:02:02,748 --> 00:02:07,082
+A generated adapter drives the browser to register the document.
+
+26
+00:02:07,082 --> 00:02:10,602
+Then it reads the document back to verify the result.
+
+27
+00:02:11,702 --> 00:02:16,516
+On the real system, lecture ten was added, hidden from students.
+
+28
+00:02:16,516 --> 00:02:20,540
+Existing documents and their release settings are unchanged.
+
+29
+00:02:21,640 --> 00:02:24,966
+Running the same command again finds no delta.
+
+30
+00:02:24,966 --> 00:02:29,014
+Nothing is written, and CLE is not even read.
+
+31
+00:02:30,114 --> 00:02:36,200
+Dejima-web is verified on real systems, and daily operation with make has started.
+
+32
+00:02:36,200 --> 00:02:41,830
+It propagates deltas of data and view conditions safely between existing applications.
+
+33
+00:02:41,830 --> 00:02:48,038
+Next, we will cover more applications, bidirectional updates and conflict resolution.

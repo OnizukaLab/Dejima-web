@@ -1,0 +1,42 @@
+[
+ {
+  "start": 0.0,
+  "title": "Research goal"
+ },
+ {
+  "start": 22.662,
+  "title": "Key contributions"
+ },
+ {
+  "start": 49.778,
+  "title": "Processing flow"
+ },
+ {
+  "start": 66.944,
+  "title": "Demo: Dropbox \u2192 CLE"
+ },
+ {
+  "start": 84.552,
+  "title": "Changing the view condition"
+ },
+ {
+  "start": 100.432,
+  "title": "Dry run with make"
+ },
+ {
+  "start": 114.08,
+  "title": "Approve and apply"
+ },
+ {
+  "start": 131.102,
+  "title": "Result in CLE"
+ },
+ {
+  "start": 141.04,
+  "title": "Rerun: NOOP"
+ },
+ {
+  "start": 149.514,
+  "title": "Summary and future work"
+ }
+]

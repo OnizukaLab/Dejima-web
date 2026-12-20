@@ -1,18 +1,16 @@
-"""High-quality Japanese or English narration for Dejima_web_Demo_v09.mp4 (cloud TTS).
+"""High-quality Japanese narration for Dejima_web_Demo_v09.mp4 (cloud TTS).
 
 The original video is never modified. Each scene is lengthened (its last frame held) when the narration needs
-more time, so the speech is never sped up. A label "ナレーション：AI音声合成" / "Narration: AI-synthesized voice"
-is burned in, and the first sentence says so too. With --lang en the Japanese subtitle band at the bottom is
-covered and English subtitles are drawn in its place (the slides themselves are unchanged).
+more time, so the speech is never sped up. A label "ナレーション：AI音声合成" (synthetic narration) is burned in,
+and the first sentence says so too.
 
-    python scripts/demo/tts_narration.py --service azure|openai|elevenlabs [--lang ja|en] [--sample] [--voice NAME] [--out FILE]
+    python scripts/demo/tts_narration.py --service azure|openai|elevenlabs [--sample] [--voice NAME] [--out FILE]
 
 API keys are read from the environment or from a file under %LOCALAPPDATA%\\dejima\\tts\\ (never printed, never
 stored in a shared folder):
     azure       AZURE_SPEECH_KEY + AZURE_SPEECH_REGION   or  azure.key ("<key>" first line, "<region>" second line)
     openai      OPENAI_API_KEY                           or  openai.key
     elevenlabs  ELEVENLABS_API_KEY                       or  elevenlabs.key
-    edge        Microsoft Edge neural voices through the edge-tts package (no key; only the narration text is sent)
     sapi        Windows built-in voice: for testing the timing pipeline only
 """
 from __future__ import annotations
@@ -67,72 +65,10 @@ SCENES = [
 ]
 SAMPLE_SCENES = 1   # --sample: the first scene (about 20 s)
 
+SPEED = float(os.environ.get("TTS_SPEED", "1.3"))   # OpenAI speech speed (1.0 = default); 1.3 is about news pace
 STYLE = ("ニュース番組のアナウンサーのように、はきはきとした標準的なテンポで読む日本語のナレーション。"
          "研究紹介・技術解説として落ち着いた声色を保ちつつ、間は短めにして間延びさせない。"
          "専門用語ははっきりと発音する。")
-
-# English version: the same scenes, an English narration, and English subtitles over the Japanese subtitle band.
-SCENES_EN = [
-    (0, 10, "This narration was created with AI speech synthesis. "
-            "Dejima-web is a research prototype that keeps existing applications as they are, "
-            "and connects them not only for reading, but also for updates."),
-    (10, 22, "There are four main contributions: relational views of web applications; "
-             "multi-stage view definitions in SQL; incremental computation over changes to both data and view "
-             "definitions; and safe update propagation, through planning, approval, and verification."),
-    (22, 34, "Let's look at the processing flow. Starting from base views read from the sources, "
-             "changes pass through derived views defined in SQL, and end as writes to the target. "
-             "At each stage, only the deltas are computed and passed downstream."),
-    (34, 44, "Next, as an application, we register lecture materials from Dropbox in CLE, "
-             "the university's learning management system. Dropbox already holds the material for lecture ten, "
-             "but CLE only has lectures up to nine."),
-    (44, 54, "In the configuration file, we extend the published range from lecture nine to lecture ten. "
-             "Newly registered materials are set to be hidden from students."),
-    (54, 65, "First, a make command performs a dry run. Comparing the old and new conditions shows that "
-             "only lecture ten is new. The nine registered documents are left untouched."),
-    (65, 76, "Once the plan is reviewed and approved, the generated adapter drives the browser to register "
-             "the document, and then reads it back to verify the result."),
-    (76, 85, "Lecture ten has now been added to CLE, hidden from students. "
-             "Existing documents and their visibility settings are unchanged."),
-    (85, 93, "Running the same command again finds no differences, so nothing is written, "
-             "and CLE is not even accessed."),
-    (93, 111, "In this way, Dejima-web captures changes in data and view conditions as deltas, "
-              "and propagates them safely between existing applications. "
-              "Next, we will support more applications, as well as bidirectional updates and conflict resolution."),
-]
-# per scene: [(start within the original scene (s), subtitle)], following the timing of the Japanese subtitles
-SUBS_EN = [
-    [(0, "Extending read-centric tool integration to update propagation.")],
-    [(0, "App-specific logic lives in definitions; a common engine handles the deltas.")],
-    [(0, "Change detection, delta computation and downstream propagation, managed end to end.")],
-    [(0, "Dropbox has the PDF for lecture 10. CLE has lectures up to 9.")],
-    [(0, "Raise the range from lecture 9 to 10; new documents are registered hidden.")],
-    [(0, "First, run a dry run."), (2, "One change; the nine existing documents are unchanged."),
-     (5, "The plan inserts lecture 10 only.")],
-    [(0, "The sync command presents the update plan."), (3, "CLE is updated only after the user approves."),
-     (6, "Reading back after registration verifies the result.")],
-    [(0, "On the real system, lecture 10 was added, hidden from students.")],
-    [(0, "Repeating the operation never registers a document twice.")],
-    [(0, "Deltas of data and conditions propagate safely between existing applications.")],
-]
-FOOTER_EN = ["Dejima-web v0.9  |  Bidirectional Integration of Personal Data and Applications"] * 3 + \
-            ["Dejima-web v0.9  |  Reconstructed operation: not a recording of the real sites"] * 6 + \
-            ["Dejima-web v0.9  |  Bidirectional Integration of Personal Data and Applications"]
-STYLE_EN = ("Narration for a research introduction and technical explainer, read in clear, natural American English "
-            "at the steady pace of a news anchor. Calm and confident; short pauses; pronounce technical terms "
-            "such as SQL, CLE, Dropbox and dry run clearly.")
-BAND = "0x12263e"          # the subtitle band colour of the original video (y = 630..720)
-FONT_EN = "C\\:/Windows/Fonts/segoeui.ttf"
-
-LANGS = {
-    "ja": {"scenes": SCENES, "style": STYLE, "speed": "1.3", "label": LABEL, "font": FONT, "azure": "ja-JP-NanamiNeural",
-           "subs": None, "code": "ja",
-           "edge": "ja-JP-NanamiNeural", "edge_rate": "+10%"},
-    "en": {"scenes": SCENES_EN, "style": STYLE_EN, "speed": "1.1", "label": "Narration: AI-synthesized voice",
-           "font": FONT_EN, "azure": "en-US-AvaMultilingualNeural", "subs": SUBS_EN,
-           "code": "en", "edge": "en-US-AvaNeural", "edge_rate": "+5%"},
-}
-L = LANGS["ja"]   # set in main()
-SPEED = 1.3       # OpenAI speech speed (1.0 = default); env TTS_SPEED overrides the per-language default
 
 
 def tool(name: str) -> str:
@@ -175,9 +111,9 @@ def post(url: str, headers: dict, body: bytes) -> bytes:
 
 def synth_azure(text: str, voice: str | None) -> tuple[bytes, str]:
     key, region = secret("AZURE_SPEECH_KEY", "azure.key", 0), secret("AZURE_SPEECH_REGION", "azure.key", 1)
-    voice = voice or L["azure"]
+    voice = voice or "ja-JP-NanamiNeural"
     ssml = (f'<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" '
-            f'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="{voice[:5]}"><voice name="{voice}">'
+            f'xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="ja-JP"><voice name="{voice}">'
             f'<prosody rate="-6%">{escape(text)}</prosody></voice></speak>')
     audio = post(f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
                  {"Ocp-Apim-Subscription-Key": key, "Content-Type": "application/ssml+xml",
@@ -188,7 +124,7 @@ def synth_azure(text: str, voice: str | None) -> tuple[bytes, str]:
 
 def synth_openai(text: str, voice: str | None) -> tuple[bytes, str]:
     key = secret("OPENAI_API_KEY", "openai.key")
-    body = {"model": "gpt-4o-mini-tts", "voice": voice or "sage", "input": text, "instructions": L["style"],
+    body = {"model": "gpt-4o-mini-tts", "voice": voice or "sage", "input": text, "instructions": STYLE,
             "speed": SPEED, "response_format": "wav"}
     audio = post("https://api.openai.com/v1/audio/speech",
                  {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
@@ -199,22 +135,13 @@ def synth_openai(text: str, voice: str | None) -> tuple[bytes, str]:
 def synth_elevenlabs(text: str, voice: str | None) -> tuple[bytes, str]:
     key = secret("ELEVENLABS_API_KEY", "elevenlabs.key")
     if not voice:
-        sys.exit("elevenlabs: pass --voice <voice id> (a voice from your voice library)")
-    body = {"text": text, "model_id": "eleven_multilingual_v2", "language_code": L["code"],
+        sys.exit("elevenlabs: pass --voice <voice id> (a Japanese-capable voice from your voice library)")
+    body = {"text": text, "model_id": "eleven_multilingual_v2", "language_code": "ja",
             "voice_settings": {"stability": 0.6, "similarity_boost": 0.75, "style": 0.1, "speed": 0.95}}
     audio = post(f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_192",
                  {"xi-api-key": key, "Content-Type": "application/json", "Accept": "audio/mpeg"},
                  json.dumps(body, ensure_ascii=False).encode("utf-8"))
     return audio, "mp3"
-
-
-def synth_edge(text: str, voice: str | None) -> tuple[bytes, str]:
-    import asyncio
-    import edge_tts   # pip install edge-tts
-    with tempfile.TemporaryDirectory() as d:
-        f = Path(d) / "s.mp3"
-        asyncio.run(edge_tts.Communicate(text, voice or L["edge"], rate=L["edge_rate"]).save(str(f)))
-        return f.read_bytes(), "mp3"
 
 
 def synth_sapi(text: str, voice: str | None) -> tuple[bytes, str]:
@@ -228,7 +155,7 @@ def synth_sapi(text: str, voice: str | None) -> tuple[bytes, str]:
         return wav.read_bytes(), "wav"
 
 
-SERVICES = {"edge": synth_edge, "azure": synth_azure, "openai": synth_openai, "elevenlabs": synth_elevenlabs, "sapi": synth_sapi}
+SERVICES = {"azure": synth_azure, "openai": synth_openai, "elevenlabs": synth_elevenlabs, "sapi": synth_sapi}
 
 
 def duration(path: Path) -> float:
@@ -242,16 +169,12 @@ def main() -> None:
     ap.add_argument("--service", required=True, choices=SERVICES)
     ap.add_argument("--voice")
     ap.add_argument("--sample", action="store_true", help="only the first scene (about 20 s)")
-    ap.add_argument("--lang", choices=LANGS, default="ja")
     ap.add_argument("--out")
     a = ap.parse_args()
-    global L, SPEED
-    L = LANGS[a.lang]
-    SPEED = float(os.environ.get("TTS_SPEED", L["speed"]))
-    scenes = L["scenes"][:SAMPLE_SCENES] if a.sample else L["scenes"]
+    scenes = SCENES[:SAMPLE_SCENES] if a.sample else SCENES
     suffix = "_sample" if a.sample else ""
     tag = "TEST_sapi" if a.service == "sapi" else "TTS"
-    out = Path(a.out) if a.out else HERE / f"Dejima_web_Demo_v09_{a.lang.upper()}_{tag}{suffix}.mp4"
+    out = Path(a.out) if a.out else HERE / f"Dejima_web_Demo_v09_JA_{tag}{suffix}.mp4"
     if out.resolve() == SRC.resolve():
         sys.exit("refusing to overwrite the original video")
 
@@ -272,11 +195,6 @@ def main() -> None:
                   f"{p['len']:5.2f}s (held +{p['hold']:.2f}s), narration {p['speech']:.2f}s")
         total = t
 
-        def textfile(name: str, text: str) -> str:   # drawtext reads texts from files: no filtergraph escaping
-            f = d / f"{name}.txt"
-            f.write_text(text, encoding="utf-8")
-            return str(f).replace("\\", "/").replace(":", "\\:")
-
         # video: each scene trimmed from the original and lengthened by holding its last frame, then the label
         vf, inputs = [], ["-i", str(SRC)]
         for p in plan:
@@ -284,19 +202,10 @@ def main() -> None:
             chain = f"[0:v]trim={s}:{e},setpts=PTS-STARTPTS"
             if p["hold"] > 0.001:
                 chain += f",tpad=stop_mode=clone:stop_duration={p['hold']}"
-            if L["subs"]:   # cover the Japanese subtitle band; draw the subtitle(s) and footer of this scene
-                chain += f",drawbox=x=0:y=630:w=iw:h=90:color={BAND}:t=fill"
-                chain += (f",drawtext=fontfile='{L['font']}':textfile='{textfile(f'f{p['i']}', FOOTER_EN[p['i']])}':"
-                          "fontsize=14:fontcolor=0xb4c3d4:x=46:y=692")
-                subs = L["subs"][p["i"]]
-                for k, (st, txt) in enumerate(subs):
-                    en = subs[k + 1][0] if k + 1 < len(subs) else 1e6
-                    chain += (f",drawtext=fontfile='{L['font']}':textfile='{textfile(f's{p['i']}_{k}', txt)}':"
-                              f"fontsize=26:fontcolor=white:x=46:y=648:enable='between(t,{st},{en - 0.001})'")
             vf.append(chain + f"[v{p['i']}]")
         vf.append("".join(f"[v{p['i']}]" for p in plan) + f"concat=n={len(plan)}:v=1:a=0,"
-                  f"drawtext=fontfile='{L['font']}':textfile='{textfile('label', L['label'])}':fontsize=18:"
-                  "fontcolor=white:box=1:boxcolor=0x0b2236@0.85:boxborderw=7:x=w-tw-22:y=20[vout]")
+                  f"drawtext=fontfile='{FONT}':text='{LABEL}':fontsize=18:fontcolor=white:"
+                  "box=1:boxcolor=0x0b2236@0.85:boxborderw=7:x=w-tw-22:y=20[vout]")
         # audio: each narration cleaned (high-quality resampling, rumble cut, spectral denoise, a gentle gate that
         # lowers hiss in pauses by 18 dB without cutting word ends) and placed LEAD seconds into its (new) scene
         af, ain = [], []
