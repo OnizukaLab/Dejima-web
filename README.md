@@ -147,4 +147,4 @@ A fictional application (CSV catalog -> library system, `tests/fixtures/fictiona
 - Aggregation in the algebraic IVM re-aggregates the affected groups (updates by adding/subtracting COUNT/SUM are not implemented). RIGHT/FULL joins, EXISTS/IN subqueries, non-equality correlated subqueries, window functions, LIMIT and UNION (with duplicate elimination) are unsupported (detected, with fallback). No performance evaluation yet.
 - CLE does not expose files' sha256 (treated as asserted).
 - No operation for resolving conflicts (concurrent / target_missing) yet (aligned by hand).
-- Details: `IMPLEMENTATION_STATUS.md` §10.
+- Details: [`IMPLEMENTATION_STATUS.md`](IMPLEMENTATION_STATUS.md) §10.
