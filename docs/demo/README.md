@@ -9,5 +9,4 @@ a NOOP. Both editions tell the same story; the narration is AI-synthesized speec
 | English | [▶ Watch in English](en.md) | [English transcript](narration_en.md) | [English SRT](../media/Dejima_web_Demo_v09_EN.srt) |
 | Japanese | [▶ Watch in Japanese](ja.md) | [Japanese transcript](narration_ja.md) | [Japanese SRT](../media/Dejima_web_Demo_v09.srt) |
 
-These pages are part of this private repository, so the videos are visible only to people with access to it
-(GitHub Pages is not used, because a Pages site would be public).
+Each page plays the video in the browser and lists chapters, captions (SRT / WebVTT), the transcript and the MP4 download.

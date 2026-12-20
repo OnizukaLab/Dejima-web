@@ -40,8 +40,8 @@ The video presents the research overview and the daily Dropbox -> CLE synchroniz
 range from 9 to 10 plans exactly one insert (lecture 10, hidden from students), the approved plan is applied and verified,
 and the rerun is a NOOP. Each player page has chapters, captions and an MP4 download. The English edition (2 min 49 s)
 has English slides, narration and subtitles; the Japanese edition is 2 min 22 s. The narration is AI-synthesized speech
-and the screens are reconstructions of the actual operation, as stated in the videos. The pages are kept inside this
-private repository (no public GitHub Pages site).
+and the screens are reconstructions of the actual operation, as stated in the videos. The player pages are Markdown pages
+in this repository ([`docs/demo/`](docs/demo/README.md)).
 
 ## Key Technical Contributions
 
